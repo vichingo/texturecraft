@@ -1,6 +1,6 @@
 use texturecraft_compose::{DisplayKind, ImageRes};
 use texturecraft_core::{DisplaySettings, HeightToNormalMethod};
-use texturecraft_geom::glam::{Quat, Vec3};
+use texturecraft_geom::glam::{Mat4, Quat, Vec3};
 use texturecraft_geom::{OrbitCamera, primitives};
 use texturecraft_render::headless::Headless;
 use texturecraft_render::renderer::{TAA_SAMPLES, ViewportHeight};
@@ -131,6 +131,31 @@ fn mixed_tile_sizes_keep_the_uv_surface_and_wire_at_the_same_position() {
             baseline = Some(image);
         }
     }
+}
+
+#[test]
+fn a_prop_shows_in_front_of_the_mesh_and_hides_behind_it() {
+    let Some((mut h, frame)) = setup() else { return };
+    let without = render(&mut h, &frame, "no_prop");
+
+    let (low, high) = primitives::material_ball().unwrap().bounds();
+    let (middle, size) = ((low + high) * 0.5, (high - low).max_element());
+    let cube = primitives::cube(1.0).unwrap();
+    let image = texturecraft_render::prop_image(&h.device, &h.queue, (1, 1), &[0, 255, 0, 255]);
+    let prop = h.renderer.add_prop(&h.device, &cube, &image);
+    let small = Mat4::from_scale(Vec3::splat(size * 0.05));
+    let toward_eye = (frame.camera.eye() - middle).normalize() * size;
+
+    h.renderer.place_prop(&h.queue, prop, Some(Mat4::from_translation(middle + toward_eye) * small));
+    let in_front = render(&mut h, &frame, "prop_in_front");
+    h.renderer.place_prop(&h.queue, prop, Some(Mat4::from_translation(middle - toward_eye) * small));
+    let behind = render(&mut h, &frame, "prop_behind");
+    h.renderer.place_prop(&h.queue, prop, None);
+    let hidden = render(&mut h, &frame, "prop_hidden");
+
+    assert_ne!(in_front.px, without.px);
+    assert_eq!(behind.px, without.px);
+    assert_eq!(hidden.px, without.px);
 }
 
 #[test]

@@ -8,10 +8,12 @@ use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 use texturecraft_engine::Session;
 use texturecraft_xr::FrameTimes;
 
+mod controller_model;
 mod controller_shape;
 mod figure;
 mod headset_loop;
 mod hold;
+mod part_motion;
 mod project_scene;
 
 use crate::TextureCraftApp;

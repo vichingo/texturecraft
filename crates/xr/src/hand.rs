@@ -7,8 +7,14 @@ pub struct Hand {
     /// The palm that holds the controller
     pub position: Vec3,
     pub rotation: Quat,
+    /// Where PICO's SteamVR driver puts the model of the controller: OpenXR's aim pose
+    pub aim_position: Vec3,
+    pub aim_rotation: Quat,
     /// The front of the controller
     pub tip: Vec3,
-    /// Whether the grip button is squeezed
+    /// How far the trigger and the grip button are pressed, from 0 to 1
+    pub trigger: f32,
+    pub squeeze: f32,
+    /// Whether the grip button is squeezed enough to hold something
     pub gripping: bool,
 }

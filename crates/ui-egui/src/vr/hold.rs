@@ -8,6 +8,7 @@ use super::figure::Figure;
 pub(super) struct Hold {
     /// The gripping hands in the frame before
     before: [Option<Hand>; 2],
+    used: bool,
 }
 
 impl Hold {
@@ -15,12 +16,18 @@ impl Hold {
         let now = hands.map(|hand| hand.filter(|hand| hand.gripping));
         let [left, right] = [0, 1].map(|side| self.before[side].zip(now[side]));
         self.before = now;
+        self.used |= now.iter().any(Option::is_some);
 
         match (left, right) {
             (Some(left), Some(right)) => figure.stretch([left.0.position, right.0.position], [left.1.position, right.1.position]),
             (Some((from, to)), None) | (None, Some((from, to))) => figure.carry(&from, &to),
             (None, None) => {}
         }
+    }
+
+    /// Whether a hand ever held the model
+    pub(super) fn was_used(&self) -> bool {
+        self.used
     }
 }
 
@@ -42,7 +49,7 @@ mod tests {
     }
 
     fn grip(position: Vec3, rotation: Quat) -> Option<Hand> {
-        Some(Hand { position, rotation, tip: position, gripping: true })
+        Some(Hand { position, rotation, aim_position: position, aim_rotation: rotation, tip: position, trigger: 0.0, squeeze: 1.0, gripping: true })
     }
 
     /// Two hands on a line through `middle`, turned by `angle` and `apart` meters from each other

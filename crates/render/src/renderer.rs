@@ -59,6 +59,8 @@ use crate::high_poly_gpu::HighPolyGpu;
 use crate::mips_dirty::MipsDirty;
 use crate::missing_seam_gpu::MissingSeamGpu;
 use crate::overlay_quad::OverlayQuad;
+use crate::prop::Prop;
+use crate::prop_pipeline::PropPipeline;
 use crate::set_highlight::SetHighlight;
 use crate::subdivide::{self, Vertex};
 
@@ -758,6 +760,9 @@ pub struct Renderer {
     /// The scene behind transmissive surfaces: `fs_mesh` without them.
     opaque_pipeline: wgpu::RenderPipeline,
     uv_pipelines: [UvPipelines; 2],
+    prop_pipeline: Option<PropPipeline>,
+    /// Objects beside the mesh, numbered in the order they were added
+    props: Vec<Prop>,
     wire3d_pipeline: wgpu::RenderPipeline,
     overlay_pipeline: wgpu::RenderPipeline,
     /// The highlighted set's mesh edges, wider and in the highlight color
@@ -1551,6 +1556,8 @@ impl Renderer {
             mesh_pipeline,
             opaque_pipeline,
             uv_pipelines,
+            prop_pipeline: None,
+            props: Vec::new(),
             wire3d_pipeline,
             overlay_pipeline,
             highlight_pipeline,
@@ -1618,6 +1625,28 @@ impl Renderer {
         };
         renderer.set_environment(device, queue, "Studio Soft", None);
         renderer
+    }
+
+    /// Add an object beside the mesh to the 3D views, such as a VR controller, with an image from
+    /// [`crate::prop_image`]. It stays hidden until [`Renderer::place_prop`] is called with the number this returns.
+    pub fn add_prop(&mut self, device: &wgpu::Device, mesh: &Mesh, image: &wgpu::TextureView) -> usize {
+        let pipeline = self
+            .prop_pipeline
+            .get_or_insert_with(|| PropPipeline::new(device, &self.globals_bgl, self.hdr_format, depth_state(true, wgpu::CompareFunction::Less), MSAA));
+        self.props.push(Prop::new(device, pipeline, mesh, image));
+        self.props.len() - 1
+    }
+
+    /// Put an object of [`Renderer::add_prop`] somewhere in the space of the mesh, or hide it
+    pub fn place_prop(&mut self, queue: &wgpu::Queue, prop: usize, placement: Option<Mat4>) {
+        if let Some(prop) = self.props.get_mut(prop) {
+            prop.place(queue, placement);
+
+            // The views show the object elsewhere now, although their frames stay the same
+            for view in self.views.values_mut() {
+                view.history = None;
+            }
+        }
     }
 
     pub fn environment_name(&self) -> &str {
@@ -4311,6 +4340,15 @@ impl Renderer {
             for (range, _, set) in self.drawable(&seams.line_draws, &frame.visible, Some(texture_set)) {
                 pass.set_bind_group(1, &set.bind_group, &[]);
                 pass.draw_indexed(range, 0, 0..1);
+            }
+        }
+
+        if uv_set.is_none()
+            && let Some(prop_pipeline) = &self.prop_pipeline
+        {
+            pass.set_pipeline(&prop_pipeline.pipeline);
+            for prop in &self.props {
+                prop.draw(&mut pass);
             }
         }
 

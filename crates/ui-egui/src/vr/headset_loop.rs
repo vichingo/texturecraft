@@ -9,6 +9,7 @@ use texturecraft_render::gpu_composite::{CompositeProgram, GPU_PIPELINES_PENDING
 use texturecraft_render::{Frame, Renderer, ViewKind, wgpu};
 use texturecraft_xr::{Eye, FrameTimes, VrSession, VrStep, Wearer};
 
+use super::controller_model::ControllerModel;
 use super::controller_shape::controller_shape;
 use super::figure::Figure;
 use super::hold::Hold;
@@ -44,6 +45,8 @@ struct Scene {
     waiting: BTreeMap<usize, Box<CompositeProgram>>,
     figure: Option<Figure>,
     hold: Hold,
+    /// The real controllers, or `None` to show bars
+    controllers: Option<[ControllerModel; 2]>,
     pictures: Vec<Sender<Picture>>,
 }
 
@@ -56,8 +59,14 @@ impl HeadsetLoop {
             reported.lock().unwrap_or_else(PoisonError::into_inner).get_or_insert_with(|| error.to_string());
         }));
 
-        let renderer = Renderer::new(vr.device(), vr.queue(), vr.format());
-        let scene = Scene { renderer, bounds: None, look: None, waiting: BTreeMap::new(), figure: None, hold: Hold::default(), pictures: Vec::new() };
+        let mut renderer = Renderer::new(vr.device(), vr.queue(), vr.format());
+        let controllers = if vr.has_pico_controllers() {
+            ControllerModel::load_both(&mut renderer, vr.device(), vr.queue()).inspect_err(|error| log::warn!("bars stand for the controllers: {error}")).ok()
+        } else {
+            None
+        };
+        let scene =
+            Scene { renderer, bounds: None, look: None, waiting: BTreeMap::new(), figure: None, hold: Hold::default(), controllers, pictures: Vec::new() };
         Ok(HeadsetLoop { scene, vr, gpu_error })
     }
 
@@ -82,6 +91,8 @@ impl HeadsetLoop {
             match step {
                 VrStep::Drawn => {}
                 VrStep::Waiting => {
+                    self.scene.forget_place();
+
                     if !self.scene.pictures.is_empty() {
                         self.scene.render(self.vr.device(), self.vr.queue(), &RESTING, false);
                         self.scene.answer_pictures(self.vr.device(), self.vr.queue());
@@ -152,6 +163,11 @@ impl Scene {
                 self.figure = Some(figure);
             }
 
+            for (controller, hand) in self.controllers.iter().flatten().zip(&wearer.hands) {
+                controller.place(&mut self.renderer, queue, hand.as_ref(), &figure);
+            }
+
+            let bars = self.controllers.is_none();
             for (eye, view_id) in wearer.eyes.iter().zip(EYE_VIEWS) {
                 let frame = Frame {
                     view_id,
@@ -160,7 +176,7 @@ impl Scene {
                     camera: figure.camera(eye),
                     shade: look.shade,
                     visible: look.visible.clone(),
-                    overlay: wearer.hands.iter().flatten().flat_map(|hand| controller_shape(hand, eye, &figure)).collect(),
+                    overlay: wearer.hands.iter().flatten().filter(|_| bars).flat_map(|hand| controller_shape(hand, eye, &figure)).collect(),
                 };
                 self.renderer.submit_view_with_heights(device, queue, &frame, &look.heights);
             }
@@ -188,6 +204,14 @@ impl Scene {
         queue.submit([encoder.finish()]);
 
         self.answer_pictures(device, queue);
+    }
+
+    /// Let the model stand in front of the headset again when it shows something next, unless the user
+    /// already put the model somewhere. The headset may start while it lies on a table.
+    fn forget_place(&mut self) {
+        if !self.hold.was_used() {
+            self.figure = None;
+        }
     }
 
     fn answer_pictures(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) {

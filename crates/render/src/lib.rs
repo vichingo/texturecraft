@@ -62,6 +62,10 @@ mod paint_window;
 pub mod pipeline_cache;
 mod pipeline_compile_progress;
 pub mod pipeline_compiles;
+mod prop;
+mod prop_image;
+mod prop_pipeline;
+mod prop_vertex;
 pub mod readback;
 pub mod renderer;
 pub mod set_highlight;
@@ -76,6 +80,7 @@ pub use neutral_material::NeutralMaterial;
 pub use overlay_quad::OverlayQuad;
 pub use pipeline_compile_progress::PipelineCompileProgress;
 pub use pipeline_compiles::PipelineCompiles;
+pub use prop_image::prop_image;
 pub use renderer::{
     COLOR_FORMAT, DEFAULT_BACKGROUND, Frame, MSAA, Renderer, Shade, UV_VIEW_MAX_ZOOM, UV_VIEW_MIN_ZOOM, ViewKind, aux_extent, set_shift, uv_view_scale,
 };

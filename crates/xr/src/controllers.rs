@@ -1,13 +1,13 @@
 use glam::{Quat, Vec3};
-use openxr::{Action, ActionSet, ActiveActionSet, Binding, Instance, Path, Posef, Session, Space, SpaceLocationFlags, SystemId, Time, Vector3f, Vulkan};
+use openxr::{Action, ActionSet, ActiveActionSet, Binding, Instance, Path, Posef, Session, Space, SpaceLocationFlags, SystemId, Time, Vulkan};
 
 use crate::Hand;
 
 /// The user's hands in OpenXR, the left one first
 const SIDES: [&str; 2] = ["/user/hand/left", "/user/hand/right"];
 
-/// Kinds of controllers and what their grip button is called. The VR software translates these for
-/// controllers that are not listed.
+/// Kinds of controllers and what their grip button is called; the trigger has the same name on all. The
+/// VR software translates these for controllers that are not listed.
 const GRIP_BUTTONS: [(&str, &str); 4] = [
     ("/interaction_profiles/oculus/touch_controller", "squeeze/value"),
     ("/interaction_profiles/valve/index_controller", "squeeze/value"),
@@ -22,15 +22,18 @@ const LET_GO: f32 = 0.4;
 
 /// The front of a PICO 4 Ultra controller in the aim pose SteamVR gives, in meters, from the `tip` part
 /// of PICO's own SteamVR driver. That aim pose starts about 4 cm above the front.
-const PICO_TIP: Vector3f = Vector3f { x: 0.0, y: -0.04, z: 0.02 };
+const PICO_TIP: Vec3 = Vec3::new(0.0, -0.04, 0.02);
 
 /// The controllers of a VR session
 pub(crate) struct Controllers {
     actions: ActionSet,
     grip: Action<f32>,
+    trigger: Action<f32>,
     sides: [Path; 2],
     palms: [Space; 2],
-    tips: [Space; 2],
+    aims: [Space; 2],
+    tip: Vec3,
+    is_pico: bool,
     gripping: [bool; 2],
 }
 
@@ -45,6 +48,8 @@ impl Controllers {
         let aim = actions.create_action::<Posef>("hand_aim", "Brush position", &sides).map_err(text)?;
         let grip = actions.create_action::<f32>("hold_model", "Hold the model", &sides).map_err(text)?;
 
+        let trigger = actions.create_action::<f32>("trigger", "Paint", &sides).map_err(text)?;
+
         let mut known = 0;
         for (profile, button) in GRIP_BUTTONS {
             let mut bindings = Vec::new();
@@ -52,6 +57,7 @@ impl Controllers {
                 let path = |input: &str| instance.string_to_path(&format!("{side}/input/{input}")).map_err(text);
                 bindings.push(Binding::new(&pose, path("grip/pose")?));
                 bindings.push(Binding::new(&aim, path("aim/pose")?));
+                bindings.push(Binding::new(&trigger, path("trigger/value")?));
                 bindings.push(Binding::new(&grip, path(button)?));
             }
 
@@ -65,17 +71,20 @@ impl Controllers {
         }
 
         session.attach_action_sets(&[&actions]).map_err(text)?;
-        let palm = |side| pose.create_space(session, side, Posef::IDENTITY).map_err(text);
-        let palms = [palm(sides[0])?, palm(sides[1])?];
+        let space = |action: &Action<Posef>, side| action.create_space(session, side, Posef::IDENTITY).map_err(text);
+        let palms = [space(&pose, sides[0])?, space(&pose, sides[1])?];
+        let aims = [space(&aim, sides[0])?, space(&aim, sides[1])?];
 
         // PICO controllers report themselves as another kind, so only the headset tells them apart
         let headset = instance.system_properties(system).map_err(text)?.system_name;
         let is_pico = headset.to_lowercase().contains("pico");
         log::info!("VR headset {headset:?}, PICO controllers: {is_pico}");
-        let front = Posef { position: if is_pico { PICO_TIP } else { Vector3f::default() }, ..Posef::IDENTITY };
-        let tip = |side| aim.create_space(session, side, front).map_err(text);
-        let tips = [tip(sides[0])?, tip(sides[1])?];
-        Ok(Controllers { actions, grip, sides, palms, tips, gripping: [false; 2] })
+        let tip = if is_pico { PICO_TIP } else { Vec3::ZERO };
+        Ok(Controllers { actions, grip, trigger, sides, palms, aims, tip, is_pico, gripping: [false; 2] })
+    }
+
+    pub(crate) fn is_pico(&self) -> bool {
+        self.is_pico
     }
 
     /// Where the hands are in `room` at `time` and what they do now
@@ -84,16 +93,26 @@ impl Controllers {
 
         let mut hands = [None; 2];
         for (index, hand) in hands.iter_mut().enumerate() {
-            let squeeze = self.grip.state(session, self.sides[index]).map_err(|error| error.to_string())?;
-            let gripping = squeeze.is_active && grips(self.gripping[index], squeeze.current_state);
+            let squeeze = pressed(&self.grip, session, self.sides[index])?;
+            let trigger = pressed(&self.trigger, session, self.sides[index])?;
+            let gripping = grips(self.gripping[index], squeeze);
             self.gripping[index] = gripping;
 
             let palm = locate(&self.palms[index], room, time)?;
-            let tip = locate(&self.tips[index], room, time)?;
-            *hand = palm.zip(tip).map(|((position, rotation), (tip, _))| Hand { position, rotation, tip, gripping });
+            let aim = locate(&self.aims[index], room, time)?;
+            *hand = palm.zip(aim).map(|((position, rotation), (aim_position, aim_rotation))| {
+                let tip = aim_position + aim_rotation * self.tip;
+                Hand { position, rotation, aim_position, aim_rotation, tip, trigger, squeeze, gripping }
+            });
         }
         Ok(hands)
     }
+}
+
+/// How far a button is pressed, from 0 to 1; 0 while the controller is off or another program has the focus
+fn pressed(button: &Action<f32>, session: &Session<Vulkan>, side: Path) -> Result<f32, String> {
+    let state = button.state(session, side).map_err(|error| error.to_string())?;
+    Ok(if state.is_active { state.current_state.clamp(0.0, 1.0) } else { 0.0 })
 }
 
 /// The position and rotation of `space` in `room`, or `None` while the headset does not know

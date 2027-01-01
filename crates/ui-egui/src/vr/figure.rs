@@ -1,5 +1,5 @@
 use texturecraft_engine::geom::OrbitCamera;
-use texturecraft_engine::geom::glam::{Quat, Vec3};
+use texturecraft_engine::geom::glam::{Mat4, Quat, Vec3};
 use texturecraft_xr::{Eye, Hand};
 
 /// The largest side of the model in the room, in meters: a figure to hold in the hand
@@ -87,6 +87,11 @@ impl Figure {
     /// The point of the model at `point` in the room
     pub(super) fn to_model(self, point: Vec3) -> Vec3 {
         self.center + self.rotation.inverse() * (point - self.position) / self.scale
+    }
+
+    /// Takes points in the room to the model
+    pub(super) fn model_from_room(self) -> Mat4 {
+        Mat4::from_scale_rotation_translation(Vec3::splat(self.scale), self.rotation, self.position - self.rotation * self.center * self.scale).inverse()
     }
 
     /// Where `point` of the model is in the room

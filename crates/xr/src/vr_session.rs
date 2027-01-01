@@ -104,6 +104,11 @@ impl VrSession {
         self.format.0
     }
 
+    /// Whether the user holds PICO controllers
+    pub fn has_pico_controllers(&self) -> bool {
+        self.controllers.is_pico()
+    }
+
     pub fn times(&self) -> FrameTimes {
         self.times
     }
