@@ -1,8 +1,8 @@
 [workspace]
 resolver = "3"
-members = ["crates/core", "crates/texel", "crates/geom", "crates/compose", "crates/bake", "crates/formats", "crates/paint", "crates/engine", "crates/render", "crates/automation", "crates/ui-egui", "apps/texturecraft", "apps/texturecraft-cli", "apps/texturecraft-web", "xtask"]
+members = ["crates/core", "crates/texel", "crates/geom", "crates/compose", "crates/bake", "crates/formats", "crates/paint", "crates/engine", "crates/render", "crates/automation", "crates/xr", "crates/ui-egui", "apps/texturecraft", "apps/texturecraft-cli", "apps/texturecraft-web", "xtask"]
 exclude = ["vendor"]
-default-members = ["crates/core", "crates/texel", "crates/geom", "crates/compose", "crates/bake", "crates/formats", "crates/paint", "crates/engine", "crates/render", "crates/automation", "crates/ui-egui", "apps/texturecraft", "apps/texturecraft-cli", "xtask"]
+default-members = ["crates/core", "crates/texel", "crates/geom", "crates/compose", "crates/bake", "crates/formats", "crates/paint", "crates/engine", "crates/render", "crates/automation", "crates/xr", "crates/ui-egui", "apps/texturecraft", "apps/texturecraft-cli", "xtask"]
 
 [workspace.package]
 version = "0.7.4"
@@ -21,6 +21,7 @@ texturecraft-compose = { path = "crates/compose" }
 texturecraft-engine = { path = "crates/engine" }
 texturecraft-render = { path = "crates/render" }
 texturecraft-automation = { path = "crates/automation" }
+texturecraft-xr = { path = "crates/xr" }
 texturecraft-ui-egui = { path = "crates/ui-egui" }
 
 # external
@@ -149,7 +150,7 @@ opt-level = 3
 
 [workspace.metadata.cl]
 # Every workspace member with tests; texturecraft-web is wasm-only and xtask is a tool.
-selection = ["texturecraft", "texturecraft-ui-egui", "texturecraft-automation", "texturecraft-bake", "texturecraft-cli", "texturecraft-compose", "texturecraft-core", "texturecraft-engine", "texturecraft-formats", "texturecraft-geom", "texturecraft-paint", "texturecraft-render", "texturecraft-texel"]
+selection = ["texturecraft", "texturecraft-ui-egui", "texturecraft-automation", "texturecraft-bake", "texturecraft-cli", "texturecraft-compose", "texturecraft-core", "texturecraft-engine", "texturecraft-formats", "texturecraft-geom", "texturecraft-paint", "texturecraft-render", "texturecraft-texel", "texturecraft-xr"]
 tracked = ["egui", "eframe", "craft-ui", "craft-i18n", "craft-update"]
 # Build scripts track these: a value in one command and not the next rebuilds everything above them.
 unset_env = ["TEXTURECRAFT_REQUIRE_WINRES", "TEXTURECRAFT_BUILD_SHA", "TEXTURECRAFT_BUILD_DATE", "TEXTURECRAFT_BUILD_CHANNEL", "TEXTURECRAFT_VERSION", "TEXTURECRAFT_OVERRIDE_VERSION", "SOURCE_DATE_EPOCH", "CRAFT_FONTS_REQUIRED", "CRAFT_I18N_REQUIRED"]

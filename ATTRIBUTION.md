@@ -70,6 +70,14 @@ time (nothing is bundled); see [docs/localization-parity.md](docs/localization-p
 | `rustix` | Linux socket and hostname APIs for the X11 setup probe | https://github.com/bytecodealliance/rustix | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT |
 | `zbus` | Wayland desktop color-picker portal | https://github.com/z-galaxy/zbus | MIT |
 
+## VR dependencies
+
+| Crate | Use | Upstream | License |
+|---|---|---|---|
+| `openxr`, `openxr-sys` | OpenXR bindings on Windows | https://github.com/Ralith/openxrs | MIT OR Apache-2.0 |
+| `libloading` | Open the installed OpenXR runtime | https://github.com/nagisa/rust_libloading | ISC |
+| `windows-registry` | Find the installed OpenXR runtime | https://github.com/microsoft/windows-rs | MIT OR Apache-2.0 |
+
 ## Procedural content (no asset files)
 
 Built-in environments (`crates/render/src/ibl.rs`), smart materials and procedurals

@@ -39,6 +39,8 @@ tempfile = "3"
 raw-window-handle = "0.6"
 # The agent folders and the file tools' code the window runs agent requests with.
 texturecraft-automation = { workspace = true }
+# The headset the Enter VR item waits for.
+texturecraft-xr = { workspace = true }
 
 [target.'cfg(all(not(unix), not(target_arch = "wasm32")))'.dependencies]
 # Compare filesystem identities on native platforms without Unix device and inode metadata

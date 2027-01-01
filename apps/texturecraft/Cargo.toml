@@ -22,6 +22,7 @@ texturecraft-engine = { workspace = true }
 texturecraft-ui-egui = { workspace = true }
 # The `--control` token file `texturecraft-cli` reads (shared with `texturecraft-cli serve`).
 texturecraft-automation = { workspace = true }
+texturecraft-xr = { workspace = true }
 eframe = { workspace = true, features = ["default_fonts", "wgpu", "accesskit", "wayland", "x11", "persistence", "links"] }
 egui = { workspace = true }
 image = { workspace = true }

@@ -87,6 +87,8 @@ mod gpu_port_gate;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod gpu_reset;
 #[cfg(not(target_arch = "wasm32"))]
+pub mod headset_watch;
+#[cfg(not(target_arch = "wasm32"))]
 mod high_poly_job;
 mod histogram_cache;
 mod history_panel;
@@ -413,6 +415,9 @@ pub struct TextureCraftApp {
     /// Agents in the open window through the ArtCraft Launcher's switch (set by the host).
     #[cfg(not(target_arch = "wasm32"))]
     pub agents: Option<agents::Agents>,
+    /// Looks for a VR headset (set by the host; without it Enter VR stays greyed).
+    #[cfg(not(target_arch = "wasm32"))]
+    pub headset: Option<headset_watch::HeadsetWatch>,
     /// The app's notices and toasts, through the framework's notice center.
     pub(crate) notices: notices::Notices,
     /// The app-scope commands the last pass fired, run by `menus::run_fired` in the same frame.
@@ -716,6 +721,8 @@ impl TextureCraftApp {
             control_confined: false,
             #[cfg(not(target_arch = "wasm32"))]
             agents: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            headset: None,
             notices: notices::Notices::new(),
             fired: Vec::new(),
             // PLAN: assumed `Default` for `Tracked<CommandStates>` and `Tracked<MenuBar>`; `menus::sync` fills them before the first pass
@@ -1755,6 +1762,10 @@ impl eframe::App for TextureCraftApp {
         self.ui.prefs.apply_resource_limits();
         #[cfg(not(target_arch = "wasm32"))]
         {
+            if let Some(headset) = &mut self.headset {
+                headset.frame(ctx);
+            }
+
             let paint_view = self.session.quick_mask.editing
                 || !matches!(self.session.view, texturecraft_engine::ViewMode::MeshMap(_) | texturecraft_engine::ViewMode::Image);
             self.session.brush_device = if self.ui.prefs.gpu_compositing && self.ui.mode == state::Mode::Painting && paint_view && self.session.solo.is_none() {

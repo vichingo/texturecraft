@@ -673,6 +673,9 @@ fn main() {
             } else {
                 // A scripted run gets no recovery dialog over its window
                 app.watch_sessions();
+
+                // Nor does it talk to the VR software of the machine it runs on
+                app.headset = Some(texturecraft_ui_egui::headset_watch::HeadsetWatch::new(texturecraft_xr::find_headset));
             }
             if let Some(dir) = agents_dir {
                 app.agents = Some(agents(&cc.egui_ctx, dir, control));

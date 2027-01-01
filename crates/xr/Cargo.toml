@@ -1,0 +1,29 @@
+[package]
+name = "texturecraft-xr"
+description = "TextureCraft VR: finds the OpenXR runtime and the headset"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+# The workspace lints, except that `unsafe_code` is `deny` instead of `forbid`: only
+# `src/runtime_entry.rs` opts in with `#![allow(unsafe_code)]` (connecting to an OpenXR runtime calls
+# into its library), and each `unsafe` block carries a `// SAFETY:` comment.
+[lints.rust]
+unsafe_code = "deny"
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(coverage)'] }
+
+[lints.clippy]
+dbg_macro = "warn"
+todo = "warn"
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+
+# VR runs on Windows first; elsewhere the crate reports that no runtime is installed.
+[target.'cfg(windows)'.dependencies]
+# No loader feature: the runtime is opened directly, so the build needs no C++ loader and ships no DLL
+openxr = { version = "0.23", default-features = false }
+libloading = "0.8"
+sysinfo = { workspace = true }
+windows-registry = "0.6"

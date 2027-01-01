@@ -74,6 +74,9 @@ pub const TEMPLATES_SCOPE: &str = "exportTemplates";
 
 /// The window shell's command that shows or hides every panel of the window.
 const TOGGLE_PANELS: &str = "window.toggle_panels";
+/// Shows the open project in a VR headset.
+#[cfg(not(target_arch = "wasm32"))]
+pub const ENTER_VR: &str = "ui.enterVr";
 /// Opens a recent project; its `path` parameter names it. Each Recent Projects row carries its own path.
 const RECENT_OPEN: &str = "ui.recent.open";
 /// The prefix of the Export window's commands.
@@ -150,6 +153,10 @@ pub const CATALOG: &[Item] = &[
     it("Viewport", "Enable Quick Mask", "viewport.quickMask", None),
     it("Viewport", "Edit Quick Mask", "viewport.quickMask.edit", None),
     it("Viewport", "Invert Quick Mask", "viewport.quickMask.invert", Some("I")),
+    #[cfg(not(target_arch = "wasm32"))]
+    sep("Viewport"),
+    #[cfg(not(target_arch = "wasm32"))]
+    it("Viewport", "Enter VR", ENTER_VR, None),
     it("Help", "Release Notes", "ui.help.releaseNotes", None),
     it("Help", "Documentation", "ui.help.docs", None),
     it("Help", "Shortcuts List", "ui.help.shortcuts", None),
@@ -201,6 +208,8 @@ fn item_label(app: &TextureCraftApp, item: &Item) -> String {
 fn tooltip_of(id: &str) -> Option<&'static str> {
     match id {
         "ui.saveAsTemplate" => Some("Save as template"),
+        #[cfg(not(target_arch = "wasm32"))]
+        ENTER_VR => Some("Available when a project is open and a VR headset is connected and running"),
         _ => None,
     }
 }
@@ -211,6 +220,15 @@ fn tool_of(id: &str) -> Option<Tool> {
         return Some(Tool::Clone);
     }
     id.strip_prefix("tool.").and_then(|tool_id| Tool::ALL.into_iter().find(|tool| tool.id() == tool_id))
+}
+
+/// The headset Enter VR would use
+#[cfg(not(target_arch = "wasm32"))]
+fn ready_headset(app: &TextureCraftApp) -> Option<&texturecraft_xr::Headset> {
+    match app.headset.as_ref()?.status() {
+        texturecraft_xr::HeadsetStatus::Ready(headset) => Some(headset),
+        _ => None,
+    }
 }
 
 /// Whether an item can run now
@@ -244,6 +262,11 @@ pub fn enabled(app: &TextureCraftApp, id: &str) -> bool {
 
     if matches!(id, "ui.toggleSymmetry" | "ui.toggleLazy" | "ui.brush.smaller" | "ui.brush.larger") {
         return app.session.project_open && app.ui.mode == Mode::Painting;
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    if id == ENTER_VR {
+        return app.session.project_open && ready_headset(app).is_some();
     }
 
     if id == "ui.recent.clear" {
@@ -360,6 +383,14 @@ pub fn invoke(app: &mut TextureCraftApp, ctx: &egui::Context, id: &str) {
         #[cfg(target_arch = "wasm32")]
         "ui.projectConfig" => crate::docking::open_panel(app, crate::docking::Panel::Display),
         "ui.settings" => app.ui.windows.settings = true,
+        #[cfg(not(target_arch = "wasm32"))]
+        ENTER_VR => {
+            let message = match ready_headset(app) {
+                Some(headset) => crate::i18n::trf("Found {headset}. Showing the project in VR is not available yet.", &[("headset", &headset.name)]),
+                None => tr("No VR headset is ready").to_string(),
+            };
+            app.toast(message, true);
+        }
         "ui.soloTextureSet" => {
             app.run("textureSet.visibility", serde_json::json!({"mode":"solo"}));
         }

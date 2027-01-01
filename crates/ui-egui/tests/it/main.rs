@@ -32,6 +32,7 @@ mod effect_rows;
 mod effect_sliders;
 mod empty_menus;
 mod empty_start;
+mod enter_vr;
 mod export_file_types;
 mod export_map_overrides;
 mod export_materialx;

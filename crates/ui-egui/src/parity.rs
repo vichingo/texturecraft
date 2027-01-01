@@ -22,6 +22,7 @@ pub const HEADLESS: &[(&str, &str, &str, &str)] = &[
     ("ui.recent.clear", "no", "window", "the desktop recent-projects list"),
     ("ui.quit", "no", "window", "quits the desktop app"),
     ("ui.settings", "no", "window", "the desktop settings window"),
+    ("ui.enterVr", "no", "window", "shows the desktop app's project in a headset"),
     ("ui.mode.bake", "no", "window", "switches the desktop workspace; `bake.run` bakes"),
     ("ui.mode.paint", "no", "window", "switches the desktop workspace"),
     ("ui.mode.render", "no", "window", "switches the desktop workspace"),

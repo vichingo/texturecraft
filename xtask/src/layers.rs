@@ -22,6 +22,7 @@ pub const TABLE: &[(&str, u8)] = &[
     ("engine", 3),
     ("render", 3),
     ("automation", 4),
+    ("xr", 4),
     ("ui-egui", 5),
 ];
 
