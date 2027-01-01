@@ -49,6 +49,7 @@ Native eyedropper components:
 
 VR components (Windows):
 - openxr, openxr-sys — MIT OR Apache-2.0.
+- ash — MIT OR Apache-2.0.
 - libloading — ISC. Copyright © 2015, Simonas Kazlauskas.
 - windows-registry — MIT OR Apache-2.0. Copyright (c) Microsoft Corporation.
 

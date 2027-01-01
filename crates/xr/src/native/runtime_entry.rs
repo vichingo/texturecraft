@@ -1,5 +1,4 @@
 //! Connects to an OpenXR runtime the way the Khronos loader does, without API layers
-#![allow(unsafe_code)]
 
 use std::mem::size_of;
 use std::path::Path;

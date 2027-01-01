@@ -415,7 +415,7 @@ const NO_COVERED_TEXELS: &str = n_("The texture set has no covered UV texels.");
 /// from its isolated copy (`compose::solo_project`, as the CPU compositor draws it); the mask view
 /// reads the document's own mask, as the CPU's `mask_image` does. The stroke lines of
 /// `SetCompositor::plan` before the call are P7's.
-fn view_project(session: &Session, mask_view: bool) -> Cow<'_, texturecraft_engine::core::Project> {
+pub(crate) fn view_project(session: &Session, mask_view: bool) -> Cow<'_, texturecraft_engine::core::Project> {
     let solo = session.solo.filter(|_| !mask_view);
     let soloed = solo.and_then(|solo| texturecraft_engine::compose::solo_project(&session.doc.project, solo.layer, solo.ignore_mask));
     soloed.map_or(Cow::Borrowed(&session.doc.project), Cow::Owned)

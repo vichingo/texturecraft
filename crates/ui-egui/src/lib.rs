@@ -231,6 +231,8 @@ mod uv_view;
 mod view_mode_picker;
 pub mod viewport;
 mod viewport_mesh_bounds;
+#[cfg(windows)]
+pub mod vr;
 mod warp_checker;
 #[cfg(target_arch = "wasm32")]
 pub mod web_assets;
@@ -418,6 +420,9 @@ pub struct TextureCraftApp {
     /// Looks for a VR headset (set by the host; without it Enter VR stays greyed).
     #[cfg(not(target_arch = "wasm32"))]
     pub headset: Option<headset_watch::HeadsetWatch>,
+    /// The project in the headset, while Enter VR is on.
+    #[cfg(windows)]
+    pub vr: Option<vr::VrView>,
     /// The app's notices and toasts, through the framework's notice center.
     pub(crate) notices: notices::Notices,
     /// The app-scope commands the last pass fired, run by `menus::run_fired` in the same frame.
@@ -723,6 +728,8 @@ impl TextureCraftApp {
             agents: None,
             #[cfg(not(target_arch = "wasm32"))]
             headset: None,
+            #[cfg(windows)]
+            vr: None,
             notices: notices::Notices::new(),
             fired: Vec::new(),
             // PLAN: assumed `Default` for `Tracked<CommandStates>` and `Tracked<MenuBar>`; `menus::sync` fills them before the first pass
@@ -1762,7 +1769,15 @@ impl eframe::App for TextureCraftApp {
         self.ui.prefs.apply_resource_limits();
         #[cfg(not(target_arch = "wasm32"))]
         {
-            if let Some(headset) = &mut self.headset {
+            #[cfg(windows)]
+            vr::frame(self, ctx);
+
+            // The search would be a second VR connection of this app
+            #[cfg(windows)]
+            let searching = self.vr.is_none();
+            #[cfg(not(windows))]
+            let searching = true;
+            if let Some(headset) = self.headset.as_mut().filter(|_| searching) {
                 headset.frame(ctx);
             }
 

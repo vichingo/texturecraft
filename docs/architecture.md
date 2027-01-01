@@ -23,7 +23,8 @@ L3  engine    Session (document + caches + history + tools), the command registr
 L3  render    wgpu viewport renderer (PBR, IBL, post effects, UV view), headless renders,
               GPU path tracing and GPU mesh-map ray casts (compute)
 L4  automation MCP server, JSON-lines RPC, bridge to the running app
-L4  xr        VR through OpenXR: finds the runtime and the headset (Windows so far)
+L4  xr        VR through OpenXR: finds the headset and runs the VR session on a GPU device
+              of its own (Windows so far); `ui-egui/src/vr` draws the project in it
 L5  ui-egui   the egui shell (swappable)
     apps      texturecraft (desktop), texturecraft-cli, texturecraft-web
 ```

@@ -7739,11 +7739,15 @@ dependencies = [
 name = "texturecraft-xr"
 version = "0.7.4"
 dependencies = [
+ "ash",
+ "glam 0.30.10",
  "libloading",
+ "log",
  "openxr",
  "serde",
  "serde_json",
  "sysinfo 0.40.1",
+ "texturecraft-render",
  "windows-registry",
 ]
 

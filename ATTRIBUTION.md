@@ -75,6 +75,7 @@ time (nothing is bundled); see [docs/localization-parity.md](docs/localization-p
 | Crate | Use | Upstream | License |
 |---|---|---|---|
 | `openxr`, `openxr-sys` | OpenXR bindings on Windows | https://github.com/Ralith/openxrs | MIT OR Apache-2.0 |
+| `ash` | Share a Vulkan device with the OpenXR runtime | https://github.com/ash-rs/ash | MIT OR Apache-2.0 |
 | `libloading` | Open the installed OpenXR runtime | https://github.com/nagisa/rust_libloading | ISC |
 | `windows-registry` | Find the installed OpenXR runtime | https://github.com/microsoft/windows-rs | MIT OR Apache-2.0 |
 

@@ -201,6 +201,11 @@ fn item_label(app: &TextureCraftApp, item: &Item) -> String {
         return format!("{} - {}", tr(item.label), tr(app.session.tool.tool.label()));
     }
 
+    #[cfg(windows)]
+    if item.id == ENTER_VR && app.vr.is_some() {
+        return tr("Exit VR").to_string();
+    }
+
     tr(item.label).to_string()
 }
 
@@ -266,6 +271,11 @@ pub fn enabled(app: &TextureCraftApp, id: &str) -> bool {
 
     #[cfg(not(target_arch = "wasm32"))]
     if id == ENTER_VR {
+        #[cfg(windows)]
+        if app.vr.is_some() {
+            return true;
+        }
+
         return app.session.project_open && ready_headset(app).is_some();
     }
 
@@ -385,11 +395,10 @@ pub fn invoke(app: &mut TextureCraftApp, ctx: &egui::Context, id: &str) {
         "ui.settings" => app.ui.windows.settings = true,
         #[cfg(not(target_arch = "wasm32"))]
         ENTER_VR => {
-            let message = match ready_headset(app) {
-                Some(headset) => crate::i18n::trf("Found {headset}. Showing the project in VR is not available yet.", &[("headset", &headset.name)]),
-                None => tr("No VR headset is ready").to_string(),
-            };
-            app.toast(message, true);
+            #[cfg(windows)]
+            crate::vr::toggle(app, ctx);
+            #[cfg(not(windows))]
+            app.toast(tr("VR is only available on Windows"), true);
         }
         "ui.soloTextureSet" => {
             app.run("textureSet.visibility", serde_json::json!({"mode":"solo"}));
@@ -583,7 +592,7 @@ pub(crate) fn command_states(app: &TextureCraftApp, ctx: &egui::Context) -> Comm
 pub(crate) fn sync(app: &mut TextureCraftApp, ctx: &egui::Context) {
     use std::hash::{Hash, Hasher};
 
-    // Rebuild the menu model only when language, recent projects, project state or tool changes
+    // Rebuild the menu model only when language, recent projects, project state, tool or VR changes
     // Apply state and keys separately so they can update without rebuilding the bar
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     crate::i18n::current().code.to_string().hash(&mut hasher);
@@ -592,6 +601,8 @@ pub(crate) fn sync(app: &mut TextureCraftApp, ctx: &egui::Context) {
     if app.session.project_open {
         app.session.tool.tool.id().hash(&mut hasher);
     }
+    #[cfg(windows)]
+    app.vr.is_some().hash(&mut hasher);
     let key = hasher.finish();
     let key_id = egui::Id::unique("menus.model_key");
     if ctx.data(|data| data.get_temp::<u64>(key_id)) != Some(key) {
