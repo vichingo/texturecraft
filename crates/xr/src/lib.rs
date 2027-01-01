@@ -7,11 +7,15 @@
 #[cfg(windows)]
 mod connection;
 #[cfg(windows)]
+mod controllers;
+#[cfg(windows)]
 mod eye;
 #[cfg(windows)]
 mod find_headset;
 #[cfg(windows)]
 mod frame_times;
+#[cfg(windows)]
+mod hand;
 mod headset;
 mod headset_status;
 #[cfg(windows)]
@@ -22,6 +26,8 @@ mod runtime_manifest;
 mod swapchain;
 #[cfg(windows)]
 mod vr_session;
+#[cfg(windows)]
+mod wearer;
 
 pub use headset::Headset;
 pub use headset_status::HeadsetStatus;
@@ -33,7 +39,11 @@ pub use find_headset::find_headset;
 #[cfg(windows)]
 pub use frame_times::FrameTimes;
 #[cfg(windows)]
+pub use hand::Hand;
+#[cfg(windows)]
 pub use vr_session::{VrSession, VrStep};
+#[cfg(windows)]
+pub use wearer::Wearer;
 
 /// VR is only available on Windows so far
 #[cfg(not(windows))]

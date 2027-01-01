@@ -7,11 +7,12 @@ use openxr::{
 use texturecraft_render::wgpu;
 
 use crate::connection::{Connection, Inquiry};
+use crate::controllers::Controllers;
 use crate::eye::symmetric_size;
 use crate::find_headset::running_runtime;
 use crate::native::{VrGpu, VulkanSession, create_session};
 use crate::swapchain::Swapchain;
-use crate::{Eye, FrameTimes};
+use crate::{Eye, FrameTimes, Wearer};
 
 const VIEWS: ViewConfigurationType = ViewConfigurationType::PRIMARY_STEREO;
 
@@ -36,6 +37,7 @@ pub enum VrStep {
 pub struct VrSession {
     // Fields drop in this order: everything of the runtime goes before the GPU device it uses
     eyes: Option<[Swapchain; 2]>,
+    controllers: Controllers,
     room: Space,
     xr: VulkanSession,
     connection: Connection,
@@ -71,7 +73,22 @@ impl VrSession {
         let lenses = <[ViewConfigurationView; 2]>::try_from(lenses).map_err(|_| "the headset does not have two eyes")?;
         let room = xr.session.create_reference_space(ReferenceSpaceType::LOCAL, Posef::IDENTITY).map_err(|error| error.to_string())?;
 
-        Ok(VrSession { eyes: None, room, xr, connection, gpu, format, blend, lenses, running: false, last_shown: None, times: FrameTimes::default() })
+        let controllers = Controllers::attach(&connection.instance, connection.system, &xr.session)?;
+
+        Ok(VrSession {
+            eyes: None,
+            controllers,
+            room,
+            xr,
+            connection,
+            gpu,
+            format,
+            blend,
+            lenses,
+            running: false,
+            last_shown: None,
+            times: FrameTimes::default(),
+        })
     }
 
     pub fn device(&self) -> &wgpu::Device {
@@ -93,7 +110,7 @@ impl VrSession {
 
     /// Wait for the headset's next frame and let `draw` submit a picture for each eye. Nothing is
     /// drawn while the headset's position is unknown.
-    pub fn step(&mut self, draw: impl FnOnce(&wgpu::Device, &wgpu::Queue, &[Eye; 2], &[wgpu::TextureView; 2])) -> Result<VrStep, String> {
+    pub fn step(&mut self, draw: impl FnOnce(&wgpu::Device, &wgpu::Queue, &Wearer, &[wgpu::TextureView; 2])) -> Result<VrStep, String> {
         if !self.follow_state()? {
             return Ok(VrStep::Ended);
         }
@@ -113,7 +130,7 @@ impl VrSession {
             return Ok(VrStep::Waiting);
         };
 
-        let eyes = self.draw_eyes(&views, draw)?;
+        let eyes = self.draw_eyes(&views, shown_at, draw)?;
         let Some([left, right]) = &self.eyes else { return Ok(VrStep::Waiting) };
         let layer_view = |eye: &Eye, swapchain| CompositionLayerProjectionView::new().pose(eye.pose()).fov(eye.field_of_view()).sub_image(swapchain);
         let layer_views = [layer_view(&eyes[0], left.sub_image()), layer_view(&eyes[1], right.sub_image())];
@@ -161,7 +178,12 @@ impl VrSession {
         <[View; 2]>::try_from(views).map(Some).map_err(|_| "the headset does not have two eyes".to_string())
     }
 
-    fn draw_eyes(&mut self, views: &[View; 2], draw: impl FnOnce(&wgpu::Device, &wgpu::Queue, &[Eye; 2], &[wgpu::TextureView; 2])) -> Result<[Eye; 2], String> {
+    fn draw_eyes(
+        &mut self,
+        views: &[View; 2],
+        shown_at: Time,
+        draw: impl FnOnce(&wgpu::Device, &wgpu::Queue, &Wearer, &[wgpu::TextureView; 2]),
+    ) -> Result<[Eye; 2], String> {
         // The lenses are only known once the headset runs
         let swapchains = match &mut self.eyes {
             Some(swapchains) => swapchains,
@@ -182,7 +204,10 @@ impl VrSession {
         let eyes = [0, 1].map(|index| Eye::new(views[index].pose, views[index].fov, swapchains[index].size()));
         let [left, right] = swapchains;
         let pictures = [left.acquire()?, right.acquire()?];
-        draw(&self.gpu.device, &self.gpu.queue, &eyes, &pictures);
+
+        // As late as possible, so the hands are where the user feels them
+        let hands = self.controllers.locate(&self.xr.session, &self.room, shown_at)?;
+        draw(&self.gpu.device, &self.gpu.queue, &Wearer { eyes, hands }, &pictures);
 
         left.release()?;
         right.release()?;

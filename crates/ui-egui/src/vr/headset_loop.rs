@@ -7,9 +7,11 @@ use std::time::Duration;
 use texturecraft_engine::geom::glam::{Quat, Vec3};
 use texturecraft_render::gpu_composite::{CompositeProgram, GPU_PIPELINES_PENDING, GPU_SURFACE_PENDING};
 use texturecraft_render::{Frame, Renderer, ViewKind, wgpu};
-use texturecraft_xr::{Eye, FrameTimes, VrSession, VrStep};
+use texturecraft_xr::{Eye, FrameTimes, VrSession, VrStep, Wearer};
 
+use super::controller_shape::controller_shape;
 use super::figure::Figure;
+use super::hold::Hold;
 use super::project_scene::{Look, SceneUpdate, SetMaterial};
 use super::{Picture, Request};
 
@@ -19,8 +21,8 @@ const EYE_VIEWS: [u64; 2] = [1, 2];
 /// Time between two looks at a headset that shows nothing
 const IDLE: Duration = Duration::from_millis(20);
 
-/// Eyes that look straight ahead, for a picture while the headset is not worn
-const RESTING_EYES: [Eye; 2] = [resting_eye(-0.032), resting_eye(0.032)];
+/// Someone who looks straight ahead, for a picture while the headset is not worn
+const RESTING: Wearer = Wearer { eyes: [resting_eye(-0.032), resting_eye(0.032)], hands: [None; 2] };
 
 const fn resting_eye(side: f32) -> Eye {
     Eye { position: Vec3::new(side, 0.0, 0.0), rotation: Quat::IDENTITY, half_height: 1.0, size: [1600, 1600] }
@@ -41,6 +43,7 @@ struct Scene {
     /// Texture sets whose layers the GPU still has to put together
     waiting: BTreeMap<usize, Box<CompositeProgram>>,
     figure: Option<Figure>,
+    hold: Hold,
     pictures: Vec<Sender<Picture>>,
 }
 
@@ -54,7 +57,7 @@ impl HeadsetLoop {
         }));
 
         let renderer = Renderer::new(vr.device(), vr.queue(), vr.format());
-        let scene = Scene { renderer, bounds: None, look: None, waiting: BTreeMap::new(), figure: None, pictures: Vec::new() };
+        let scene = Scene { renderer, bounds: None, look: None, waiting: BTreeMap::new(), figure: None, hold: Hold::default(), pictures: Vec::new() };
         Ok(HeadsetLoop { scene, vr, gpu_error })
     }
 
@@ -71,7 +74,7 @@ impl HeadsetLoop {
             let scene = &mut self.scene;
             scene.composite_next(self.vr.device(), self.vr.queue())?;
 
-            let step = self.vr.step(|device, queue, eyes, pictures| scene.draw(device, queue, eyes, pictures))?;
+            let step = self.vr.step(|device, queue, wearer, pictures| scene.draw(device, queue, wearer, pictures))?;
             if let Some(error) = self.gpu_error.lock().unwrap_or_else(PoisonError::into_inner).take() {
                 return Err(error);
             }
@@ -80,7 +83,7 @@ impl HeadsetLoop {
                 VrStep::Drawn => {}
                 VrStep::Waiting => {
                     if !self.scene.pictures.is_empty() {
-                        self.scene.render(self.vr.device(), self.vr.queue(), &RESTING_EYES, false);
+                        self.scene.render(self.vr.device(), self.vr.queue(), &RESTING, false);
                         self.scene.answer_pictures(self.vr.device(), self.vr.queue());
                     }
                     std::thread::sleep(IDLE);
@@ -139,15 +142,17 @@ impl Scene {
         }
     }
 
-    /// Render what `eyes` see of the model. It stays where it first stood in front of a `worn` headset.
-    fn render(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, eyes: &[Eye; 2], worn: bool) {
+    /// Render what the `wearer` sees of the model. It stays where it first stood in front of a `worn`
+    /// headset until the hands move it.
+    fn render(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, wearer: &Wearer, worn: bool) {
         if let (Some(look), Some(bounds)) = (&self.look, self.bounds) {
-            let figure = self.figure.unwrap_or_else(|| Figure::in_front_of(eyes, bounds));
+            let mut figure = self.figure.unwrap_or_else(|| Figure::in_front_of(&wearer.eyes, bounds));
             if worn {
+                self.hold.carry(&mut figure, &wearer.hands);
                 self.figure = Some(figure);
             }
 
-            for (eye, view_id) in eyes.iter().zip(EYE_VIEWS) {
+            for (eye, view_id) in wearer.eyes.iter().zip(EYE_VIEWS) {
                 let frame = Frame {
                     view_id,
                     size: eye.size,
@@ -155,18 +160,18 @@ impl Scene {
                     camera: figure.camera(eye),
                     shade: look.shade,
                     visible: look.visible.clone(),
-                    overlay: Vec::new(),
+                    overlay: wearer.hands.iter().flatten().flat_map(|hand| controller_shape(hand, eye, &figure)).collect(),
                 };
                 self.renderer.submit_view_with_heights(device, queue, &frame, &look.heights);
             }
         }
     }
 
-    fn draw(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, eyes: &[Eye; 2], pictures: &[wgpu::TextureView; 2]) {
-        self.render(device, queue, eyes, true);
+    fn draw(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, wearer: &Wearer, pictures: &[wgpu::TextureView; 2]) {
+        self.render(device, queue, wearer, true);
 
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("tc_vr_eyes") });
-        for ((eye, picture), view_id) in eyes.iter().zip(pictures).zip(EYE_VIEWS) {
+        for ((eye, picture), view_id) in wearer.eyes.iter().zip(pictures).zip(EYE_VIEWS) {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("tc_vr_eye"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {

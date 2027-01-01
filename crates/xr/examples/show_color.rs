@@ -1,4 +1,5 @@
-//! Shows an even color in the headset for a few seconds, to check the VR connection without the app
+//! Shows an even color in the headset for a few seconds and prints what the hands do, to check the
+//! VR connection without the app
 
 #[cfg(windows)]
 fn main() -> Result<(), String> {
@@ -14,10 +15,16 @@ fn main() -> Result<(), String> {
 
     let started = Instant::now();
     let mut last = None;
+    let mut last_grips = [None; 2];
     while started.elapsed() < SHOWN_FOR {
-        let step = vr.step(|device, queue, eyes, pictures| {
+        let step = vr.step(|device, queue, wearer, pictures| {
             if last != Some(VrStep::Drawn) {
-                println!("{eyes:?}");
+                println!("{wearer:?}");
+            }
+            let grips = wearer.hands.map(|hand| hand.map(|hand| hand.gripping));
+            if last_grips != grips {
+                println!("{:?}: gripping {grips:?}", started.elapsed());
+                last_grips = grips;
             }
             let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
             for view in pictures {
