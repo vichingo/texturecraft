@@ -25,6 +25,7 @@ use crate::{EngineError, Result};
 
 mod released_paint;
 pub use released_paint::{PreparePaint, PreparedPaint};
+mod surface_stroke;
 
 /// The brush size (as in `BrushSettings::size`) at which a brush material's pattern has its natural size; a smaller brush makes the pattern smaller in proportion
 pub const BRUSH_PATTERN_SIZE: f32 = 0.1;
