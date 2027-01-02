@@ -9,11 +9,18 @@ pub(super) enum Symbol {
     Redo,
     /// A magnet that pulls the brush
     GrabBrush,
+    /// A gear
+    Settings,
+    /// A folder
+    Files,
 }
 
 /// Width of the lines, and steps in a curve
 const LINE: f32 = 0.22;
 const STEPS: usize = 24;
+
+/// Of the gear
+const TEETH: usize = 8;
 
 impl Symbol {
     /// The English word under the drawing, translated where it is shown
@@ -22,6 +29,8 @@ impl Symbol {
             Symbol::Undo => n_("Undo"),
             Symbol::Redo => n_("Redo"),
             Symbol::GrabBrush => n_("Grab brush"),
+            Symbol::Settings => n_("Settings"),
+            Symbol::Files => n_("Files"),
         }
     }
 
@@ -49,6 +58,17 @@ impl Symbol {
                 for side in [-0.5, 0.5] {
                     line(vec![at(side, -0.5), at(side, -0.8)]);
                 }
+            }
+            Symbol::Settings => {
+                line(arc(Pos2::ZERO, 0.45, 0.0, 360.0).into_iter().map(|point| at(point.x, point.y)).collect());
+                for tooth in 0..TEETH {
+                    let (sine, cosine) = (tooth as f32 / TEETH as f32 * std::f32::consts::TAU).sin_cos();
+                    line(vec![at(cosine * 0.5, sine * 0.5), at(cosine * 0.85, sine * 0.85)]);
+                }
+            }
+            Symbol::Files => {
+                let corners = [(-0.8, 0.6), (-0.8, -0.6), (-0.25, -0.6), (-0.05, -0.35), (0.8, -0.35), (0.8, 0.6)];
+                painter.add(Shape::closed_line(corners.map(|(x, y)| at(x, y)).to_vec(), stroke));
             }
         }
     }

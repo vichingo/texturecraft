@@ -20,9 +20,12 @@ mod controller_shape;
 mod controller_signs;
 mod figure;
 mod hand_command;
+mod hand_menu;
 mod headset_loop;
 mod hold;
 mod label;
+mod menu_item;
+mod menu_press;
 mod painter;
 mod part_motion;
 mod picture_maker;
@@ -30,6 +33,7 @@ mod project_scene;
 mod symbol;
 mod thumbstick;
 mod thumbstick_axes;
+mod window_command;
 
 use crate::TextureCraftApp;
 use crate::i18n::{tr, trf};
@@ -39,6 +43,7 @@ use hand_command::HandCommand;
 use headset_loop::HeadsetLoop;
 use painter::Painter;
 use project_scene::{SceneUpdate, SentScene};
+use window_command::WindowCommand;
 
 /// A picture of one eye: width, height and RGBA8 (sRGB) pixels
 pub type Picture = (u32, u32, Vec<u8>);
@@ -58,6 +63,8 @@ enum Request {
 pub struct VrView {
     requests: Sender<Request>,
     commands: Receiver<HandCommand>,
+    /// What the hands asked the window to do, not done yet
+    window_commands: Vec<WindowCommand>,
     painter: Painter,
     brush_look: Option<BrushLook>,
     settings: VrSettings,
@@ -107,6 +114,7 @@ impl VrView {
         let mut view = VrView {
             requests,
             commands,
+            window_commands: Vec::new(),
             painter: Painter::new(brush_offset),
             brush_look: None,
             settings,
@@ -132,14 +140,22 @@ impl VrView {
         self.painter.brush_offset.to_array()
     }
 
+    /// Show a message above the brush
+    pub(crate) fn say(&self, text: String) {
+        let _ = self.requests.send(Request::Label(text));
+    }
+
     /// Do in `session` what the hands did, and show what changed in it since the last update
     pub fn update(&mut self, session: &mut Session) {
         let mut text = None;
         for command in self.commands.try_iter() {
-            text = self.painter.run(session, command).or(text);
+            match command {
+                HandCommand::Window(command) => self.window_commands.push(command),
+                command => text = self.painter.run(session, command).or(text),
+            }
         }
         if let Some(text) = text {
-            let _ = self.requests.send(Request::Label(text));
+            self.say(text);
         }
 
         let look = self.painter.brush_look(session);
@@ -213,7 +229,7 @@ pub(crate) fn toggle(app: &mut TextureCraftApp, ctx: &egui::Context) {
 }
 
 /// Keep the headset up to date with the project and notice when the VR session ended
-pub(crate) fn frame(app: &mut TextureCraftApp, _ctx: &egui::Context) {
+pub(crate) fn frame(app: &mut TextureCraftApp, ctx: &egui::Context) {
     let Some(view) = &mut app.vr else { return };
     if let Some(result) = view.ended() {
         let finished = view.finish_stroke(&mut app.session);
@@ -232,6 +248,23 @@ pub(crate) fn frame(app: &mut TextureCraftApp, _ctx: &egui::Context) {
     view.change_settings(app.ui.prefs.vr);
     view.update(&mut app.session);
     app.ui.vr_brush_offset = view.brush_offset();
+    for command in std::mem::take(&mut view.window_commands) {
+        run_window_command(app, ctx, command);
+    }
+}
+
+fn run_window_command(app: &mut TextureCraftApp, ctx: &egui::Context, command: WindowCommand) {
+    match command {
+        WindowCommand::ChangeSettings(settings) => app.ui.prefs.vr = settings,
+        WindowCommand::Save if app.session.path.is_some() => {
+            crate::windows::file_action(app, ctx, "file.save");
+        }
+
+        // The file dialog opens on the desktop, where someone in the headset cannot see it
+        WindowCommand::Save => app.toast(tr("This project has no file yet. Save it in the window first."), true),
+        WindowCommand::LeaveVr if app.vr.is_some() => toggle(app, ctx),
+        WindowCommand::LeaveVr => {}
+    }
 }
 
 fn report(app: &mut TextureCraftApp, result: Result<FrameTimes, String>) {

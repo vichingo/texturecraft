@@ -140,7 +140,14 @@ impl Notices {
 impl TextureCraftApp {
     /// A notice that hides after the center's timeout; `error` shows it as a failure.
     pub(crate) fn toast(&mut self, text: impl Into<String>, error: bool) {
-        self.notices.post(text.into(), error, false, None);
+        let text = text.into();
+
+        // Someone in the headset does not see the window
+        #[cfg(windows)]
+        if let Some(view) = &self.vr {
+            view.say(text.clone());
+        }
+        self.notices.post(text, error, false, None);
     }
 
     /// A warning that stays until the user dismisses it (a failure the user must read).

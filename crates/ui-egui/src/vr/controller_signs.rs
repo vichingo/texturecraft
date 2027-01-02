@@ -22,35 +22,53 @@ const OUTER: f32 = 0.042;
 const INNER: f32 = 0.061;
 const FRONT: f32 = 0.047;
 
-const SYMBOLS: [Symbol; 3] = [Symbol::Undo, Symbol::Redo, Symbol::GrabBrush];
+const ACTIONS: [Action; 3] = [Action::Undo, Action::Redo, Action::GrabBrush];
 
-const BACKGROUND: Color32 = Color32::from_gray(28);
-const INK: Color32 = Color32::WHITE;
+pub(super) const BACKGROUND: Color32 = Color32::from_gray(28);
+pub(super) const INK: Color32 = Color32::WHITE;
+
+/// What the hand that does not paint can do
+#[derive(Clone, Copy)]
+enum Action {
+    Undo,
+    Redo,
+    GrabBrush,
+}
+
+impl Action {
+    fn symbol(self) -> Symbol {
+        match self {
+            Action::Undo => Symbol::Undo,
+            Action::Redo => Symbol::Redo,
+            Action::GrabBrush => Symbol::GrabBrush,
+        }
+    }
+}
 
 /// Signs around the controller of the hand that does not paint, which tell what it does
 pub(super) struct ControllerSigns {
-    signs: [(Symbol, Sign); 3],
+    signs: [(Action, Sign); 3],
     /// Which signs are lit, or `None` before the first picture
     lit: [Option<bool>; 3],
 }
 
 impl ControllerSigns {
     pub(super) fn new(renderer: &mut Renderer, device: &wgpu::Device) -> ControllerSigns {
-        ControllerSigns { signs: SYMBOLS.map(|symbol| (symbol, Sign::new(renderer, device, PIXELS))), lit: [None; 3] }
+        ControllerSigns { signs: ACTIONS.map(|action| (action, Sign::new(renderer, device, PIXELS))), lit: [None; 3] }
     }
 
     /// Draw the signs again that were just lit or went out: while their button works, and the magnet already
     /// when it `can_pull` the brush
     pub(super) fn light(&mut self, maker: &mut PictureMaker, device: &wgpu::Device, queue: &wgpu::Queue, hand: Option<&Hand>, can_pull: bool) {
-        for ((symbol, sign), lit) in self.signs.iter().zip(&mut self.lit) {
-            let pressed = match symbol {
-                Symbol::Undo => hand.is_some_and(|hand| hand.stick.x <= -FLICK),
-                Symbol::Redo => hand.is_some_and(|hand| hand.stick.x >= FLICK),
-                Symbol::GrabBrush => can_pull,
+        for ((action, sign), lit) in self.signs.iter().zip(&mut self.lit) {
+            let pressed = match action {
+                Action::Undo => hand.is_some_and(|hand| hand.stick.x <= -FLICK),
+                Action::Redo => hand.is_some_and(|hand| hand.stick.x >= FLICK),
+                Action::GrabBrush => can_pull,
             };
             if *lit != Some(pressed) {
                 *lit = Some(pressed);
-                maker.draw(device, queue, sign, |ui| draw(ui, *symbol, pressed));
+                maker.draw(device, queue, sign, |ui| draw_symbol(ui, action.symbol(), pressed));
             }
         }
     }
@@ -62,11 +80,11 @@ impl ControllerSigns {
             PaintingHand::Left => (1, INNER, OUTER),
         };
         let Thumbstick { middle, axes } = Thumbstick::of(controller);
-        for (symbol, sign) in &self.signs {
-            let way = match symbol {
-                Symbol::Undo => Vec3::NEG_X * left,
-                Symbol::Redo => Vec3::X * right,
-                Symbol::GrabBrush => Vec3::NEG_Z * FRONT,
+        for (action, sign) in &self.signs {
+            let way = match action {
+                Action::Undo => Vec3::NEG_X * left,
+                Action::Redo => Vec3::X * right,
+                Action::GrabBrush => Vec3::NEG_Z * FRONT,
             };
             let place = hand.and_then(|hand| {
                 let center = hand.aim_position + hand.aim_rotation * (middle + axes * way);
@@ -78,7 +96,7 @@ impl ControllerSigns {
 }
 
 /// A symbol with its word below, in reversed colors while it is pressed
-fn draw(ui: &mut egui::Ui, symbol: Symbol, pressed: bool) {
+pub(super) fn draw_symbol(ui: &mut egui::Ui, symbol: Symbol, pressed: bool) {
     let (background, ink) = if pressed { (INK, BACKGROUND) } else { (BACKGROUND, INK) };
     let all = ui.max_rect();
     let painter = ui.painter();

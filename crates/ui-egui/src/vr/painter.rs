@@ -70,6 +70,8 @@ impl Painter {
                 *opacity = (*opacity + more).clamp(0.0, 1.0);
                 Ok(Some(brush_values(session)))
             }
+            // For the window, which takes these out before
+            HandCommand::Window(_) => Ok(None),
         };
         result.unwrap_or_else(|error| Some(error.to_string()))
     }

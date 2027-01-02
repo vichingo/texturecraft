@@ -10,8 +10,8 @@ const LEFT: usize = 0;
 const RIGHT: usize = 1;
 
 /// How far the trigger goes in to start painting, and how far back to stop
-const START_PAINTING: f32 = 0.25;
-const STOP_PAINTING: f32 = 0.15;
+pub(super) const START_PAINTING: f32 = 0.25;
+pub(super) const STOP_PAINTING: f32 = 0.15;
 
 /// How close to the model the brush attaches at any size, in meters, so a small brush needs no exact touch
 const TOUCH: f32 = 0.015;
@@ -43,6 +43,10 @@ pub(super) struct BrushHands {
 impl BrushHands {
     pub(super) fn new(settings: VrSettings) -> BrushHands {
         BrushHands { settings, ..BrushHands::default() }
+    }
+
+    pub(super) fn settings(&self) -> VrSettings {
+        self.settings
     }
 
     pub(super) fn painting_hand(&self) -> PaintingHand {

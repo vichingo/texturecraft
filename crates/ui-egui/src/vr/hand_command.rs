@@ -1,5 +1,7 @@
 use texturecraft_engine::geom::glam::Vec3;
 
+use super::window_command::WindowCommand;
+
 /// What the hands in the headset ask the window to do with the project
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum HandCommand {
@@ -20,4 +22,5 @@ pub(super) enum HandCommand {
     PlaceBrush(Vec3),
     /// Add this to the opacity of the stroke, which goes from 0 to 1
     Strengthen(f32),
+    Window(WindowCommand),
 }

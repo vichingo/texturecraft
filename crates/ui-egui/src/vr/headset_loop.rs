@@ -21,6 +21,7 @@ use super::controller_shape::controller_shape;
 use super::controller_signs::ControllerSigns;
 use super::figure::Figure;
 use super::hand_command::HandCommand;
+use super::hand_menu::HandMenu;
 use super::hold::Hold;
 use super::label::Label;
 use super::picture_maker::PictureMaker;
@@ -75,6 +76,7 @@ struct Scene {
     maker: PictureMaker,
     label: Label,
     signs: ControllerSigns,
+    menu: HandMenu,
     /// Whether to show the axes of the thumbsticks
     axes: bool,
     pictures: Vec<Sender<Picture>>,
@@ -206,6 +208,7 @@ impl Scene {
     fn new(mut renderer: Renderer, controllers: Option<[ControllerModel; 2]>, device: &wgpu::Device, language: &str, commands: CommandSender) -> Scene {
         let label = Label::new(&mut renderer, device);
         let signs = ControllerSigns::new(&mut renderer, device);
+        let menu = HandMenu::new(&mut renderer, device);
         Scene {
             renderer,
             bounds: None,
@@ -219,6 +222,7 @@ impl Scene {
             maker: PictureMaker::new(device, language),
             label,
             signs,
+            menu,
             axes: std::env::var_os(SHOW_AXES).is_some(),
             pictures: Vec::new(),
         }
@@ -296,8 +300,14 @@ impl Scene {
     /// headset until the hands move it.
     fn render(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, wearer: &Wearer, worn: bool) {
         if let (Some(look), Some(bounds)) = (&self.look, self.bounds) {
+            let settings = self.brush.hands.settings();
+            let mut hands = wearer.hands;
+            if let Some(command) = self.menu.follow(&mut hands, wearer, settings, self.brush.hands.is_painting()) {
+                (self.brush.commands)(vec![HandCommand::Window(command)]);
+            }
+
             // The brush can float beside the controller
-            let reaching = Wearer { hands: self.brush.hold(&wearer.hands), ..*wearer };
+            let reaching = Wearer { hands: self.brush.hold(&hands), ..*wearer };
             let mut figure = self.figure.unwrap_or_else(|| Figure::in_front_of(&wearer.eyes, bounds));
             if worn {
                 let before = figure;
@@ -311,9 +321,10 @@ impl Scene {
             }
 
             self.label.place(&mut self.renderer, queue, wearer, self.brush.hands.painting(&reaching.hands), &figure);
-            let other = self.brush.hands.other(&wearer.hands);
+            let other = self.brush.hands.other(&hands);
             self.signs.light(&mut self.maker, device, queue, other, self.brush.grab.can_pull());
             self.signs.place(&mut self.renderer, queue, wearer, other, self.brush.hands.painting_hand(), &figure);
+            self.menu.show(&mut self.maker, &mut self.renderer, device, queue, settings, &figure);
 
             let mut ring = self.brush.ring(&reaching, self.surface.as_ref(), &figure);
             if let Some((controller, brush)) = self.brush.hands.painting(&wearer.hands).zip(self.brush.hands.painting(&reaching.hands)) {
@@ -325,6 +336,9 @@ impl Scene {
                 }
             }
 
+            if self.menu.is_touched() {
+                ring.clear();
+            }
             if self.axes {
                 for (controller, hand) in wearer.hands.iter().enumerate() {
                     ring.extend(hand.iter().flat_map(|hand| thumbstick_axes(hand, Thumbstick::of(controller), wearer.eyes[0].position, &figure)));
@@ -408,8 +422,11 @@ mod tests {
     use texturecraft_render::headless::Headless;
 
     use super::*;
+    use crate::vr::hand_menu::Target;
+    use crate::vr::menu_item::{Menu, MenuItem};
     use crate::vr::painter::Painter;
     use crate::vr::project_scene::SentScene;
+    use crate::vr::window_command::WindowCommand;
 
     /// The front of a model that stands in front of [`RESTING`]
     const FRONT: Vec3 = Vec3::new(0.0, -0.2, -0.5);
@@ -474,5 +491,37 @@ mod tests {
         painter.run(&mut session, HandCommand::Undo);
         show(&RESTING, &mut session, &mut painter);
         assert_eq!(show(&RESTING, &mut session, &mut painter), 0, "gone after one undo");
+    }
+
+    #[test]
+    fn the_painting_hand_opens_a_menu_and_saves_without_painting() {
+        let Ok(gpu) = Headless::for_tests() else { return };
+        let (device, queue) = (&gpu.device, &gpu.queue);
+        let renderer = Renderer::new(device, queue, wgpu::TextureFormat::Rgba8UnormSrgb);
+        let mut session = Session::new_project("t", primitives::sphere(1.0, 48, 24), "builtin:sphere", None, 512).unwrap();
+        let (sender, commands) = channel();
+        let send = move |batch: Vec<HandCommand>| batch.into_iter().for_each(|command| sender.send(command).unwrap());
+        let mut scene = Scene::new(renderer, None, device, "en", Box::new(send));
+        scene.brush.look = Some(Painter::default().brush_look(&session));
+        scene.apply(device, queue, SentScene::default().update(&mut session).unwrap());
+
+        let left = Hand { aim_position: FRONT + Vec3::X * 0.1, ..Hand::default() };
+        let mut press = |target: Option<Target>, trigger: f32| {
+            let tip = target.map_or(FRONT, |target| scene.menu.place_of(target, VrSettings::default()).unwrap());
+            let wearer = Wearer { hands: [Some(left), Some(Hand { tip, trigger, ..Hand::default() })], ..RESTING };
+            scene.render(device, queue, &wearer, true);
+            commands.try_iter().collect::<Vec<HandCommand>>()
+        };
+        press(None, 0.0);
+
+        let files = Some(Target::Button(Menu::Files));
+        let save = Some(Target::Row(MenuItem::Save));
+        assert_eq!(press(files, 1.0), [], "opens the menu");
+        assert_eq!(press(files, 0.0), []);
+        assert_eq!(press(save, 0.0), [], "a touch alone does nothing");
+        assert_eq!(press(save, 1.0), [HandCommand::Window(WindowCommand::Save)]);
+        assert_eq!(press(None, 1.0), [], "the same pull does not paint");
+        press(None, 0.0);
+        assert!(matches!(press(None, 1.0)[..], [HandCommand::Paint { .. }]), "the next one does");
     }
 }
