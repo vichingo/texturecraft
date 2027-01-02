@@ -175,6 +175,7 @@ mod tests {
             squeeze: 0.0,
             gripping: false,
             stick,
+            ..Hand::default()
         }
     }
 

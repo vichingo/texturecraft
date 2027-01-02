@@ -15,7 +15,7 @@ const SNAP: f32 = 0.02;
 
 /// How close to the brush the front of the other controller has to be to pull it, in meters. Farther away
 /// its trigger is free for something else.
-const INFLUENCE: f32 = 0.1;
+const INFLUENCE: f32 = 0.05;
 
 /// Keeps the brush at a place beside the controller that holds it. The trigger of the other hand pulls
 /// it there from close by.
@@ -112,6 +112,7 @@ mod tests {
             squeeze: 0.0,
             gripping: false,
             stick: Vec2::ZERO,
+            ..Hand::default()
         }
     }
 

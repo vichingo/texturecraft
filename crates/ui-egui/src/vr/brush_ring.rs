@@ -4,7 +4,7 @@ use texturecraft_engine::paint::nearest_surface_filtered;
 use texturecraft_render::OverlayQuad;
 
 use super::brush_look::BrushLook;
-use super::brush_sphere::brush_spheres;
+use super::brush_sphere::{brush_spheres, moving_ball};
 use super::brush_state::BrushState;
 use super::figure::Figure;
 
@@ -61,8 +61,8 @@ pub(super) fn brush_ring(surface: (&Mesh, &Bvh), tip: Vec3, reach: f32, look: Br
         .collect();
 
     let (mut quads, width, opacity) = match state {
-        BrushState::Ready => (brush_spheres(center, look, false, eye), 1.0, 1.0),
-        BrushState::Moving => (brush_spheres(center, BrushLook { opacity: 1.0, ..look }, true, eye), 1.0, 1.0),
+        BrushState::Ready => (brush_spheres(center, look, eye), 1.0, 1.0),
+        BrushState::Moving => (moving_ball(center, radius, eye), 1.0, 1.0),
         BrushState::Painting => (Vec::new(), PAINTING_WIDTH, PAINTING_OPACITY),
     };
     for (half_width, color) in [(HALF_OUTLINE, OUTLINE_COLOR), (HALF_LINE, LINE_COLOR)] {

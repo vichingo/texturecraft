@@ -308,7 +308,7 @@ impl Scene {
             self.label.place(&mut self.renderer, queue, wearer, self.brush.hands.painting(&reaching.hands), &figure);
             let other = self.brush.hands.other(&wearer.hands);
             self.signs.light(&mut self.maker, device, queue, other, self.brush.grab.can_pull());
-            self.signs.place(&mut self.renderer, queue, other, self.brush.hands.painting_hand(), &figure);
+            self.signs.place(&mut self.renderer, queue, wearer, other, self.brush.hands.painting_hand(), &figure);
 
             let mut ring = self.brush.ring(&reaching, self.surface.as_ref(), &figure);
             if let Some((controller, brush)) = self.brush.hands.painting(&wearer.hands).zip(self.brush.hands.painting(&reaching.hands)) {
@@ -415,6 +415,7 @@ mod tests {
             squeeze: 0.0,
             gripping: false,
             stick: Vec2::ZERO,
+            ..Hand::default()
         };
         Wearer { hands: [None, Some(hand)], ..RESTING }
     }

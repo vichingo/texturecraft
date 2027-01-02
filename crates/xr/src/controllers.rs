@@ -6,14 +6,32 @@ use crate::Hand;
 /// The user's hands in OpenXR, the left one first
 const SIDES: [&str; 2] = ["/user/hand/left", "/user/hand/right"];
 
-/// Kinds of controllers and what their grip button and thumbstick are called; the trigger has the same
-/// name on all. The VR software translates these for controllers that are not listed.
-const CONTROLLERS: [(&str, &str, &str); 4] = [
-    ("/interaction_profiles/oculus/touch_controller", "squeeze/value", "thumbstick"),
-    ("/interaction_profiles/valve/index_controller", "squeeze/value", "thumbstick"),
-    ("/interaction_profiles/htc/vive_controller", "squeeze/click", "trackpad"),
-    ("/interaction_profiles/microsoft/motion_controller", "squeeze/click", "thumbstick"),
+/// Kinds of controllers. The VR software translates these for controllers that are not listed.
+const CONTROLLERS: [Kind; 4] = [
+    Kind {
+        profile: "/interaction_profiles/oculus/touch_controller",
+        grip: "squeeze/value",
+        stick: "thumbstick",
+        buttons: Some([["x/click", "y/click"], ["a/click", "b/click"]]),
+    },
+    Kind {
+        profile: "/interaction_profiles/valve/index_controller",
+        grip: "squeeze/value",
+        stick: "thumbstick",
+        buttons: Some([["a/click", "b/click"], ["a/click", "b/click"]]),
+    },
+    Kind { profile: "/interaction_profiles/htc/vive_controller", grip: "squeeze/click", stick: "trackpad", buttons: None },
+    Kind { profile: "/interaction_profiles/microsoft/motion_controller", grip: "squeeze/click", stick: "thumbstick", buttons: None },
 ];
+
+/// What the parts of a kind of controller are called; the trigger has the same name on all
+struct Kind {
+    profile: &'static str,
+    grip: &'static str,
+    stick: &'static str,
+    /// The lower and the upper button of each hand
+    buttons: Option<[[&'static str; 2]; 2]>,
+}
 
 /// How far the grip button goes in to take hold, and how far back to let go.
 /// The gap keeps a half-pressed button from flickering.
@@ -30,6 +48,8 @@ pub(crate) struct Controllers {
     grip: Action<f32>,
     trigger: Action<f32>,
     stick: Action<Vector2f>,
+    stick_press: Action<bool>,
+    buttons: [Action<bool>; 2],
     sides: [Path; 2],
     palms: [Space; 2],
     aims: [Space; 2],
@@ -50,22 +70,31 @@ impl Controllers {
         let grip = actions.create_action::<f32>("hold_model", "Hold the model", &sides).map_err(text)?;
         let trigger = actions.create_action::<f32>("trigger", "Paint", &sides).map_err(text)?;
         let stick = actions.create_action::<Vector2f>("stick", "Brush size and opacity, undo and redo", &sides).map_err(text)?;
+        let stick_press = actions.create_action::<bool>("stick_press", "Press the thumbstick", &sides).map_err(text)?;
+        let buttons = [
+            actions.create_action::<bool>("lower_button", "X or A", &sides).map_err(text)?,
+            actions.create_action::<bool>("upper_button", "Y or B", &sides).map_err(text)?,
+        ];
 
         let mut known = 0;
-        for (profile, grip_button, thumbstick) in CONTROLLERS {
+        for kind in CONTROLLERS {
             let mut bindings = Vec::new();
-            for side in SIDES {
+            for (index, side) in SIDES.into_iter().enumerate() {
                 let path = |input: &str| instance.string_to_path(&format!("{side}/input/{input}")).map_err(text);
                 bindings.push(Binding::new(&pose, path("grip/pose")?));
                 bindings.push(Binding::new(&aim, path("aim/pose")?));
                 bindings.push(Binding::new(&trigger, path("trigger/value")?));
-                bindings.push(Binding::new(&grip, path(grip_button)?));
-                bindings.push(Binding::new(&stick, path(thumbstick)?));
+                bindings.push(Binding::new(&grip, path(kind.grip)?));
+                bindings.push(Binding::new(&stick, path(kind.stick)?));
+                bindings.push(Binding::new(&stick_press, path(&format!("{}/click", kind.stick))?));
+                for (button, input) in buttons.iter().zip(kind.buttons.iter().flat_map(|names| names[index])) {
+                    bindings.push(Binding::new(button, path(input)?));
+                }
             }
 
-            match instance.suggest_interaction_profile_bindings(instance.string_to_path(profile).map_err(text)?, &bindings) {
+            match instance.suggest_interaction_profile_bindings(instance.string_to_path(kind.profile).map_err(text)?, &bindings) {
                 Ok(()) => known += 1,
-                Err(error) => log::info!("the VR software does not know {profile}: {error}"),
+                Err(error) => log::info!("the VR software does not know {}: {error}", kind.profile),
             }
         }
         if known == 0 {
@@ -82,7 +111,7 @@ impl Controllers {
         let is_pico = headset.to_lowercase().contains("pico");
         log::info!("VR headset {headset:?}, PICO controllers: {is_pico}");
         let tip = if is_pico { PICO_TIP } else { Vec3::ZERO };
-        Ok(Controllers { actions, grip, trigger, stick, sides, palms, aims, tip, is_pico, gripping: [false; 2] })
+        Ok(Controllers { actions, grip, trigger, stick, stick_press, buttons, sides, palms, aims, tip, is_pico, gripping: [false; 2] })
     }
 
     pub(crate) fn is_pico(&self) -> bool {
@@ -98,6 +127,9 @@ impl Controllers {
             let squeeze = pressed(&self.grip, session, self.sides[index])?;
             let trigger = pressed(&self.trigger, session, self.sides[index])?;
             let stick = tilt(&self.stick, session, self.sides[index])?;
+            let stick_pressed = is_down(&self.stick_press, session, self.sides[index])?;
+            let lower_button = is_down(&self.buttons[0], session, self.sides[index])?;
+            let upper_button = is_down(&self.buttons[1], session, self.sides[index])?;
             let gripping = grips(self.gripping[index], squeeze);
             self.gripping[index] = gripping;
 
@@ -105,7 +137,7 @@ impl Controllers {
             let aim = locate(&self.aims[index], room, time)?;
             *hand = palm.zip(aim).map(|((position, rotation), (aim_position, aim_rotation))| {
                 let tip = aim_position + aim_rotation * self.tip;
-                Hand { position, rotation, aim_position, aim_rotation, tip, trigger, squeeze, gripping, stick }
+                Hand { position, rotation, aim_position, aim_rotation, tip, trigger, squeeze, gripping, stick, stick_pressed, lower_button, upper_button }
             });
         }
         Ok(hands)
@@ -116,6 +148,12 @@ impl Controllers {
 fn pressed(button: &Action<f32>, session: &Session<Vulkan>, side: Path) -> Result<f32, String> {
     let state = button.state(session, side).map_err(|error| error.to_string())?;
     Ok(if state.is_active { state.current_state.clamp(0.0, 1.0) } else { 0.0 })
+}
+
+/// Whether a button is down; not while the controller is off or another program has the focus
+fn is_down(button: &Action<bool>, session: &Session<Vulkan>, side: Path) -> Result<bool, String> {
+    let state = button.state(session, side).map_err(|error| error.to_string())?;
+    Ok(state.is_active && state.current_state)
 }
 
 /// How far a thumbstick is tilted; zero while the controller is off or another program has the focus

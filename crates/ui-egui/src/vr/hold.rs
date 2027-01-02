@@ -59,6 +59,7 @@ mod tests {
             squeeze: 1.0,
             gripping: true,
             stick: Vec2::ZERO,
+            ..Hand::default()
         })
     }
 
