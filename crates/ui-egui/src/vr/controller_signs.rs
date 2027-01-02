@@ -16,8 +16,11 @@ const PIXELS: [u32; 2] = [256, 256];
 /// Width of a sign in the room, in meters
 const WIDTH: f32 = 0.028;
 
-/// How far the signs are from the middle of the thumbstick, in meters, outside the top plate
-const DISTANCE: f32 = 0.058;
+/// How far the signs are from the middle of the thumbstick, in meters: on the outer side of the controller, on the
+/// side of the other hand, and in front. The plate is not centered on the thumbstick; this leaves the same small gap.
+const OUTER: f32 = 0.042;
+const INNER: f32 = 0.061;
+const FRONT: f32 = 0.047;
 
 const SYMBOLS: [Symbol; 3] = [Symbol::Undo, Symbol::Redo, Symbol::GrabBrush];
 
@@ -54,18 +57,19 @@ impl ControllerSigns {
 
     /// Hold the signs on the axes of the thumbstick of the controller in `hand`, which is not the `painting` one, facing the user
     pub(super) fn place(&self, renderer: &mut Renderer, queue: &wgpu::Queue, wearer: &Wearer, hand: Option<&Hand>, painting: PaintingHand, figure: &Figure) {
-        let Thumbstick { middle, axes } = Thumbstick::of(match painting {
-            PaintingHand::Right => 0,
-            PaintingHand::Left => 1,
-        });
+        let (controller, left, right) = match painting {
+            PaintingHand::Right => (0, OUTER, INNER),
+            PaintingHand::Left => (1, INNER, OUTER),
+        };
+        let Thumbstick { middle, axes } = Thumbstick::of(controller);
         for (symbol, sign) in &self.signs {
             let way = match symbol {
-                Symbol::Undo => Vec3::NEG_X,
-                Symbol::Redo => Vec3::X,
-                Symbol::GrabBrush => Vec3::NEG_Z,
+                Symbol::Undo => Vec3::NEG_X * left,
+                Symbol::Redo => Vec3::X * right,
+                Symbol::GrabBrush => Vec3::NEG_Z * FRONT,
             };
             let place = hand.and_then(|hand| {
-                let center = hand.aim_position + hand.aim_rotation * (middle + axes * way * DISTANCE);
+                let center = hand.aim_position + hand.aim_rotation * (middle + axes * way);
                 Some((center, facing(center, wearer.eyes[0].position)?))
             });
             sign.place(renderer, queue, place, WIDTH, figure.model_from_room());

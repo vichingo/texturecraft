@@ -25,6 +25,8 @@ use super::hold::Hold;
 use super::label::Label;
 use super::picture_maker::PictureMaker;
 use super::project_scene::{Look, SceneUpdate, SetMaterial};
+use super::thumbstick::Thumbstick;
+use super::thumbstick_axes::{SHOW_AXES, thumbstick_axes};
 use super::{Picture, Request};
 use crate::vr_settings::{PaintingHand, VrSettings};
 
@@ -73,6 +75,8 @@ struct Scene {
     maker: PictureMaker,
     label: Label,
     signs: ControllerSigns,
+    /// Whether to show the axes of the thumbsticks
+    axes: bool,
     pictures: Vec<Sender<Picture>>,
 }
 
@@ -215,6 +219,7 @@ impl Scene {
             maker: PictureMaker::new(device, language),
             label,
             signs,
+            axes: std::env::var_os(SHOW_AXES).is_some(),
             pictures: Vec::new(),
         }
     }
@@ -317,6 +322,12 @@ impl Scene {
                 // Shows that the other hand is close enough to pull the brush
                 if let Some(other) = other.filter(|_| self.brush.grab.can_pull()) {
                     ring.extend(brush_line(other.tip, brush.tip, wearer.eyes[0].position, &figure));
+                }
+            }
+
+            if self.axes {
+                for (controller, hand) in wearer.hands.iter().enumerate() {
+                    ring.extend(hand.iter().flat_map(|hand| thumbstick_axes(hand, Thumbstick::of(controller), wearer.eyes[0].position, &figure)));
                 }
             }
 

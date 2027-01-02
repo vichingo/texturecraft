@@ -4,15 +4,25 @@ use texturecraft_xr::Hand;
 
 use super::thumbstick::Thumbstick;
 
-/// How a part of a controller moves when it is used, from the driver's description
+/// How far a button goes in, in meters. The driver says 1 mm, but the low edges of X and A stand only 0.6 mm above
+/// the plate of its model and would disappear in it.
+const BUTTON_TRAVEL: f32 = 0.0005;
+
+/// How far the thumbstick goes in, in meters. At the driver's 2.5 mm its cap lies in the plate.
+const STICK_TRAVEL: f32 = 0.001;
+
+/// How far the thumbstick leans at most, in degrees. Farther, the rim of its foot comes out of the plate.
+const LEAN: f32 = 15.0;
+
+/// How a part of a controller moves when it is used
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum PartMotion {
     /// Turns around an axis through `pivot`, by these degrees when released and when fully pressed
     Turn { button: Button, pivot: Vec3, axis: Vec3, degrees: [f32; 2] },
     /// Goes in by this much when pressed
     Push { button: Button, way: Vec3 },
-    /// A thumbstick that leans this many degrees at most, and goes in when pressed
-    Lean { foot: Vec3, axes: Quat, degrees: f32, press: Vec3 },
+    /// A thumbstick that leans and goes in
+    Lean { thumbstick: Thumbstick },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -26,8 +36,8 @@ pub(super) enum Button {
 }
 
 impl PartMotion {
-    /// The motion of a component in the driver's file, if the app knows when that part is used. Buttons and the
-    /// thumbstick move along the shaft of the `thumbstick`. The driver names lines beside it, which makes them slide.
+    /// The motion of a component in the driver's file, if the app knows when that part is used. The buttons
+    /// and the `thumbstick` move as measured on the model, because the driver's numbers do not fit it.
     pub(super) fn read(component: &Value, thumbstick: Thumbstick) -> Option<PartMotion> {
         let motion = component.get("motion")?;
         match motion["type"].as_str()? {
@@ -47,20 +57,9 @@ impl PartMotion {
                     "/input/y/click" | "/input/b/click" => Button::Upper,
                     _ => return None,
                 };
-                let [released, pressed] = numbers(&motion["value_mapping"])?;
-                Some(PartMotion::Push { button, way: thumbstick.axes * Vec3::NEG_Y * (pressed - released) })
+                Some(PartMotion::Push { button, way: thumbstick.axes * Vec3::NEG_Y * BUTTON_TRAVEL })
             }
-            "joystick" => {
-                let [most, _] = numbers(&motion["joystick_rotation_x"])?;
-                let (middle, axes) = (thumbstick.middle, thumbstick.axes);
-                let shaft = axes * Vec3::Y;
-                Some(PartMotion::Lean {
-                    foot: middle + shaft * (vector(&motion["center"])? - middle).dot(shaft),
-                    axes,
-                    degrees: most.abs(),
-                    press: shaft * -vector(&motion["press_translate"])?.length(),
-                })
-            }
+            "joystick" => Some(PartMotion::Lean { thumbstick }),
             _ => None,
         }
     }
@@ -73,11 +72,11 @@ impl PartMotion {
                 turned_around(pivot, turn)
             }
             PartMotion::Push { button, way } => Mat4::from_translation(way * button.pressed(hand)),
-            PartMotion::Lean { foot, axes, degrees, press } => {
+            PartMotion::Lean { thumbstick } => {
                 // The front is at -Z
-                let lean = axes * Vec3::new(-hand.stick.y, 0.0, -hand.stick.x) * degrees.to_radians();
-                let pushed = if hand.stick_pressed { press } else { Vec3::ZERO };
-                Mat4::from_translation(pushed) * turned_around(foot, Quat::from_scaled_axis(lean))
+                let lean = thumbstick.axes * Vec3::new(-hand.stick.y, 0.0, -hand.stick.x) * LEAN.to_radians();
+                let pushed = thumbstick.axes * Vec3::NEG_Y * if hand.stick_pressed { STICK_TRAVEL } else { 0.0 };
+                Mat4::from_translation(pushed) * turned_around(thumbstick.foot(), Quat::from_scaled_axis(lean))
             }
         }
     }
@@ -117,18 +116,20 @@ mod tests {
 
     #[test]
     fn a_thumbstick_leans_around_its_shaft_to_where_the_thumb_pushes_it() {
-        let component = json!({"motion": {"type": "joystick", "center": [-0.009, -0.01, 0.04], "joystick_rotation_x": [9.0, -9.0], "press_translate": [0.0, -0.0025, 0.0]}});
+        let component = json!({"motion": {"type": "joystick"}});
         for controller in 0..2 {
             let thumbstick = Thumbstick::of(controller);
             let motion = PartMotion::read(&component, thumbstick).unwrap();
-            let moved = |stick, stick_pressed| {
+            let moves = |point, stick, stick_pressed| {
                 let placement = motion.placement(&Hand { stick, stick_pressed, ..Hand::default() });
-                thumbstick.axes.inverse() * (placement.transform_point3(thumbstick.middle) - thumbstick.middle)
+                thumbstick.axes.inverse() * (placement.transform_point3(point) - point)
             };
+            let moved = |stick, stick_pressed| moves(thumbstick.middle, stick, stick_pressed);
 
             assert!(moved(Vec2::ZERO, false).length() < 1e-6);
             for (stick, way) in [(Vec2::X, Vec3::X), (Vec2::NEG_X, Vec3::NEG_X), (Vec2::Y, Vec3::NEG_Z), (Vec2::NEG_Y, Vec3::Z)] {
                 assert!(moved(stick, false).normalize().dot(way) > 0.99, "{stick} moves the cap by {}", moved(stick, false));
+                assert!(moves(thumbstick.foot(), stick, false).length() < 1e-6, "the foot stays in the plate");
             }
             assert!(moved(Vec2::ZERO, true).normalize().dot(Vec3::NEG_Y) > 0.99, "pressed");
         }
@@ -136,7 +137,7 @@ mod tests {
 
     #[test]
     fn a_button_goes_in_only_while_it_is_pressed() {
-        let component = json!({"motion": {"type": "translate", "pressed_path": "/input/x/click", "value_mapping": [0.0, 0.001], "axis": [0.0, -0.9, -0.1]}});
+        let component = json!({"motion": {"type": "translate", "pressed_path": "/input/x/click"}});
         let motion = PartMotion::read(&component, Thumbstick::of(0)).unwrap();
         let height = |hand: Hand| motion.placement(&hand).transform_point3(Vec3::ZERO).y;
 

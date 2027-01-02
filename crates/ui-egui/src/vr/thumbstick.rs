@@ -7,6 +7,9 @@ const MIDDLES: [Vec3; 2] = [Vec3::new(-0.0142, 0.0043, 0.04), Vec3::new(0.0132, 
 /// How far the shaft of the thumbstick leans to the front, in radians. The buttons beside it lean about as much.
 const SLOPE: f32 = 0.485;
 
+/// How far below the middle of the cap the shaft goes into the plate, in meters
+const FOOT: f32 = 0.0042;
+
 /// Where the thumbstick is on a controller and which way it points
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Thumbstick {
@@ -19,5 +22,10 @@ impl Thumbstick {
     /// The left controller has number 0 and the right one 1
     pub(super) fn of(controller: usize) -> Thumbstick {
         Thumbstick { middle: MIDDLES[controller.min(1)], axes: Quat::from_rotation_x(-SLOPE) }
+    }
+
+    /// Where the shaft goes into the plate
+    pub(super) fn foot(self) -> Vec3 {
+        self.middle + self.axes * Vec3::NEG_Y * FOOT
     }
 }
