@@ -8,6 +8,7 @@ use texturecraft_xr::Hand;
 
 use super::figure::Figure;
 use super::part_motion::PartMotion;
+use super::thumbstick::Thumbstick;
 
 /// The folders in PICO's SteamVR driver with the PICO 4 Ultra controllers, the left one first
 const MODELS: [&str; 2] = ["pico_4s_leftcontroller", "pico_4s_rightcontroller"];
@@ -35,11 +36,15 @@ impl ControllerModel {
             .find(|models| MODELS.iter().all(|model| models.join(model).is_dir()))
             .ok_or("no SteamVR driver here has the PICO 4 Ultra controllers")?;
 
-        let [left, right] = MODELS.map(|model| ControllerModel::load(&models.join(model), model, renderer, device, queue));
-        Ok([left?, right?])
+        let mut load = |controller| ControllerModel::load(&models, controller, renderer, device, queue);
+        Ok([load(0)?, load(1)?])
     }
 
-    fn load(folder: &Path, name: &str, renderer: &mut Renderer, device: &wgpu::Device, queue: &wgpu::Queue) -> Result<ControllerModel, String> {
+    /// Load the controller with this number in [`MODELS`] from the folder with all `models`
+    fn load(models: &Path, controller: usize, renderer: &mut Renderer, device: &wgpu::Device, queue: &wgpu::Queue) -> Result<ControllerModel, String> {
+        let name = MODELS[controller];
+        let folder = models.join(name);
+        let thumbstick = Thumbstick::of(controller);
         let image = image::load_from_memory(&read(&folder.join(IMAGE))?).map_err(|error| error.to_string())?.to_rgba8();
         let image = prop_image(device, queue, image.dimensions(), &image);
 
@@ -49,7 +54,7 @@ impl ControllerModel {
         for component in components.values() {
             let Some(file) = component["filename"].as_str() else { continue };
             let mesh = import_mesh_bytes(file, &read(&folder.join(file))?).map_err(|error| format!("{file}: {error}"))?.mesh;
-            parts.push(Part { prop: renderer.add_prop(device, &mesh, &image), motion: PartMotion::read(component) });
+            parts.push(Part { prop: renderer.add_prop(device, &mesh, &image), motion: PartMotion::read(component, thumbstick) });
         }
         Ok(ControllerModel { parts })
     }

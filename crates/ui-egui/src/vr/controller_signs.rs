@@ -1,5 +1,5 @@
 use egui::{Color32, FontId, Rect, pos2, vec2};
-use texturecraft_engine::geom::glam::{Quat, Vec3};
+use texturecraft_engine::geom::glam::Vec3;
 use texturecraft_render::{Renderer, wgpu};
 use texturecraft_xr::{Hand, Wearer};
 
@@ -7,6 +7,7 @@ use super::brush_hands::FLICK;
 use super::figure::Figure;
 use super::picture_maker::{PictureMaker, Sign, facing};
 use super::symbol::Symbol;
+use super::thumbstick::Thumbstick;
 use crate::i18n::tr;
 use crate::vr_settings::PaintingHand;
 
@@ -15,13 +16,8 @@ const PIXELS: [u32; 2] = [256, 256];
 /// Width of a sign in the room, in meters
 const WIDTH: f32 = 0.028;
 
-/// The middle of the top plate of the left PICO 4 Ultra controller, from where its driver puts the model, in
-/// meters, and how far the plate slopes down to the front, in radians. Measured on that model.
-const PLATE: Vec3 = Vec3::new(-0.0045, 0.003, 0.05);
-const SLOPE: f32 = 0.41;
-
-/// How far the signs are from the middle of the plate, in meters, just outside its edge
-const DISTANCE: f32 = 0.05;
+/// How far the signs are from the middle of the thumbstick, in meters, outside the top plate
+const DISTANCE: f32 = 0.058;
 
 const SYMBOLS: [Symbol; 3] = [Symbol::Undo, Symbol::Redo, Symbol::GrabBrush];
 
@@ -56,14 +52,12 @@ impl ControllerSigns {
         }
     }
 
-    /// Hold the signs around the top plate of the controller in `hand`, which is not the `painting` one, facing the user
+    /// Hold the signs on the axes of the thumbstick of the controller in `hand`, which is not the `painting` one, facing the user
     pub(super) fn place(&self, renderer: &mut Renderer, queue: &wgpu::Queue, wearer: &Wearer, hand: Option<&Hand>, painting: PaintingHand, figure: &Figure) {
-        // The right controller is the mirror image of the left one
-        let middle = match painting {
-            PaintingHand::Right => PLATE,
-            PaintingHand::Left => Vec3::new(-PLATE.x, PLATE.y, PLATE.z),
-        };
-        let plate = Quat::from_rotation_x(-SLOPE);
+        let Thumbstick { middle, axes } = Thumbstick::of(match painting {
+            PaintingHand::Right => 0,
+            PaintingHand::Left => 1,
+        });
         for (symbol, sign) in &self.signs {
             let way = match symbol {
                 Symbol::Undo => Vec3::NEG_X,
@@ -71,7 +65,7 @@ impl ControllerSigns {
                 Symbol::GrabBrush => Vec3::NEG_Z,
             };
             let place = hand.and_then(|hand| {
-                let center = hand.aim_position + hand.aim_rotation * (middle + plate * way * DISTANCE);
+                let center = hand.aim_position + hand.aim_rotation * (middle + axes * way * DISTANCE);
                 Some((center, facing(center, wearer.eyes[0].position)?))
             });
             sign.place(renderer, queue, place, WIDTH, figure.model_from_room());

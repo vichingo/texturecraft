@@ -28,6 +28,7 @@ mod part_motion;
 mod picture_maker;
 mod project_scene;
 mod symbol;
+mod thumbstick;
 
 use crate::TextureCraftApp;
 use crate::i18n::{tr, trf};
