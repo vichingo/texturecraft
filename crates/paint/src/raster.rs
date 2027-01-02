@@ -83,9 +83,14 @@ impl StrokeCanvas {
         let painted = match &mut self.pickup {
             Some(pickup) => pickup.stamp(&mut self.alpha, &texels, center, source, self.stamp_blending),
             None => {
-                for &(x, y, strength) in &texels {
-                    let previous = from_u16(self.alpha.get(x, y)[0]);
-                    self.alpha.set(x, y, &[to_u16(self.stamp_blending.accumulate(previous, strength))]);
+                for run in tile_runs(&texels) {
+                    let Some(&(x, y, _)) = run.first() else { continue };
+                    let Some(tile) = self.alpha.tile_mut(x / TILE, y / TILE, &[]) else { continue };
+                    for &(x, y, strength) in run {
+                        if let Some(alpha) = tile.get_mut(((y % TILE) * TILE + x % TILE) as usize) {
+                            *alpha = to_u16(self.stamp_blending.accumulate(from_u16(*alpha), strength));
+                        }
+                    }
                 }
                 true
             }
@@ -93,8 +98,8 @@ impl StrokeCanvas {
 
         if painted {
             deposited(&self.alpha, self.pickup.as_ref().map_or(texels.as_slice(), Pickup::deposits));
-            for &(x, y, strength) in &texels {
-                if strength > 0.0 {
+            for run in tile_runs(&texels) {
+                if let Some(&(x, y, _)) = run.iter().find(|(_, _, strength)| *strength > 0.0) {
                     self.touch(x, y);
                 }
             }
@@ -103,6 +108,12 @@ impl StrokeCanvas {
         texels.clear();
         self.texels = texels;
     }
+}
+
+/// Split the texels of a stamp where the next one lies in another tile, so a wide stamp looks up
+/// each tile once per run instead of once per texel
+fn tile_runs(texels: &[(u32, u32, f32)]) -> impl Iterator<Item = &[(u32, u32, f32)]> {
+    texels.chunk_by(|a, b| (a.0 / TILE, a.1 / TILE) == (b.0 / TILE, b.1 / TILE))
 }
 
 fn limit_stamp(texels: &mut [(u32, u32, f32)], limit: Option<&(TileImage, bool)>) {
@@ -259,7 +270,7 @@ pub fn rasterize_with_stencil(canvas: &mut StrokeCanvas, context: &RasterCtx, st
 
         if has_non_owner_coverage {
             // Apply the strongest coverage once per texel before blending this stamp
-            canvas.texels.sort_unstable_by(|a, b| (a.1, a.0).cmp(&(b.1, b.0)).then(b.2.total_cmp(&a.2)));
+            canvas.texels.par_sort_unstable_by(|a, b| (a.1, a.0).cmp(&(b.1, b.0)).then(b.2.total_cmp(&a.2)));
             canvas.texels.dedup_by_key(|t| (t.0, t.1));
         }
 
