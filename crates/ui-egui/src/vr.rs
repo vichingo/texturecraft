@@ -8,17 +8,24 @@ use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 use texturecraft_engine::Session;
 use texturecraft_xr::FrameTimes;
 
+mod brush_hands;
+mod brush_ring;
 mod controller_model;
 mod controller_shape;
 mod figure;
+mod hand_command;
 mod headset_loop;
 mod hold;
+mod label;
+mod painter;
 mod part_motion;
 mod project_scene;
 
 use crate::TextureCraftApp;
 use crate::i18n::{tr, trf};
+use hand_command::HandCommand;
 use headset_loop::HeadsetLoop;
+use painter::Painter;
 use project_scene::{SceneUpdate, SentScene};
 
 /// A picture of one eye: width, height and RGBA8 (sRGB) pixels
@@ -26,12 +33,19 @@ pub type Picture = (u32, u32, Vec<u8>);
 
 enum Request {
     Scene(Box<SceneUpdate>),
+    /// The radius of the brush in units of the model
+    Brush(f32),
+    /// Show a text above the brush
+    Label(String),
     Picture(Sender<Picture>),
 }
 
 /// The project in the headset; dropping it ends the VR session
 pub struct VrView {
     requests: Sender<Request>,
+    commands: Receiver<HandCommand>,
+    painter: Painter,
+    brush_radius: Option<f32>,
     ended: Receiver<Result<FrameTimes, String>>,
     stop: Arc<AtomicBool>,
     sent: SentScene,
@@ -39,17 +53,31 @@ pub struct VrView {
 }
 
 impl VrView {
-    /// Show `session` in the headset; `wake` runs when the VR session has ended
-    pub fn start(session: &mut Session, wake: impl FnOnce() + Send + 'static) -> Result<VrView, String> {
+    /// Show `session` in the headset. `wake` runs when the hands did something, which [`VrView::update`]
+    /// carries out, and when the VR session has ended.
+    pub fn start(session: &mut Session, wake: impl Fn() + Clone + Send + 'static) -> Result<VrView, String> {
         let (requests, received) = channel();
         let (sender, ended) = channel();
+        let (command_sender, commands) = channel();
         let stop = Arc::new(AtomicBool::new(false));
 
         let stopped = stop.clone();
+        let language = crate::i18n::current().code;
         let thread = std::thread::Builder::new()
             .name("vr-view".into())
             .spawn(move || {
-                let result = HeadsetLoop::start().and_then(|view| view.run(&received, &stopped));
+                let wake_window = wake.clone();
+                let send = move |commands: Vec<HandCommand>| {
+                    let any = !commands.is_empty();
+                    for command in commands {
+                        // The window may have closed in the meantime
+                        let _ = command_sender.send(command);
+                    }
+                    if any {
+                        wake_window();
+                    }
+                };
+                let result = HeadsetLoop::start(language, Box::new(send)).and_then(|view| view.run(&received, &stopped));
 
                 // The window may have closed in the meantime
                 let _ = sender.send(result);
@@ -57,13 +85,28 @@ impl VrView {
             })
             .map_err(|error| error.to_string())?;
 
-        let mut view = VrView { requests, ended, stop, sent: SentScene::default(), thread: Some(thread) };
+        let mut view =
+            VrView { requests, commands, painter: Painter::default(), brush_radius: None, ended, stop, sent: SentScene::default(), thread: Some(thread) };
         view.update(session);
         Ok(view)
     }
 
-    /// Send what changed in `session` since the last update
+    /// Do in `session` what the hands did, and show what changed in it since the last update
     pub fn update(&mut self, session: &mut Session) {
+        let mut text = None;
+        for command in self.commands.try_iter() {
+            text = self.painter.run(session, command).or(text);
+        }
+        if let Some(text) = text {
+            let _ = self.requests.send(Request::Label(text));
+        }
+
+        let radius = self.painter.brush_radius(session);
+        if self.brush_radius != Some(radius) {
+            self.brush_radius = Some(radius);
+            let _ = self.requests.send(Request::Brush(radius));
+        }
+
         if let Some(update) = self.sent.update(session) {
             // A session that ended reports why through `ended`
             let _ = self.requests.send(Request::Scene(Box::new(update)));
@@ -79,9 +122,15 @@ impl VrView {
         }
     }
 
+    /// Keep the paint of a stroke under way, now that the headset no longer finishes it
+    fn finish_stroke(&mut self, session: &mut Session) -> Result<(), String> {
+        self.painter.lift(session).map_err(|error| error.to_string())
+    }
+
     /// End the VR session and wait for it
-    pub fn stop(mut self) -> Result<FrameTimes, String> {
+    pub fn stop(mut self, session: &mut Session) -> Result<FrameTimes, String> {
         self.finish();
+        self.finish_stroke(session)?;
         self.ended().unwrap_or_else(|| Err("the VR view stopped unexpectedly".into()))
     }
 
@@ -110,7 +159,8 @@ impl Drop for VrView {
 /// Enter VR, or leave it
 pub(crate) fn toggle(app: &mut TextureCraftApp, ctx: &egui::Context) {
     if let Some(view) = app.vr.take() {
-        report(app, view.stop());
+        let result = view.stop(&mut app.session);
+        report(app, result);
         return;
     }
 
@@ -125,14 +175,16 @@ pub(crate) fn toggle(app: &mut TextureCraftApp, ctx: &egui::Context) {
 pub(crate) fn frame(app: &mut TextureCraftApp, _ctx: &egui::Context) {
     let Some(view) = &mut app.vr else { return };
     if let Some(result) = view.ended() {
+        let finished = view.finish_stroke(&mut app.session);
         app.vr = None;
-        report(app, result);
+        report(app, result.and_then(|times| finished.map(|()| times)));
         return;
     }
 
     if !app.session.project_open {
         if let Some(view) = app.vr.take() {
-            report(app, view.stop());
+            let result = view.stop(&mut app.session);
+            report(app, result);
         }
         return;
     }

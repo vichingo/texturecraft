@@ -33,7 +33,7 @@ impl Hold {
 
 #[cfg(test)]
 mod tests {
-    use texturecraft_engine::geom::glam::{Quat, Vec3};
+    use texturecraft_engine::geom::glam::{Quat, Vec2, Vec3};
     use texturecraft_xr::Eye;
 
     use super::*;
@@ -49,7 +49,17 @@ mod tests {
     }
 
     fn grip(position: Vec3, rotation: Quat) -> Option<Hand> {
-        Some(Hand { position, rotation, aim_position: position, aim_rotation: rotation, tip: position, trigger: 0.0, squeeze: 1.0, gripping: true })
+        Some(Hand {
+            position,
+            rotation,
+            aim_position: position,
+            aim_rotation: rotation,
+            tip: position,
+            trigger: 0.0,
+            squeeze: 1.0,
+            gripping: true,
+            stick: Vec2::ZERO,
+        })
     }
 
     /// Two hands on a line through `middle`, turned by `angle` and `apart` meters from each other

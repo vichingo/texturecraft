@@ -506,6 +506,8 @@ impl Session {
             releasing: false,
             display_id: next_mesh_id(),
             display_tiles: BTreeSet::new(),
+            second_display_tiles: BTreeSet::new(),
+            surface_tip: None,
             ts,
             target,
             stroke,
@@ -818,6 +820,7 @@ impl Session {
         });
         stroke.staging = staging;
         stroke.display_tiles.extend(recent.iter().copied());
+        stroke.second_display_tiles.extend(recent.iter().copied());
         self.mark_painted(ts, target, recent, false);
     }
 
@@ -992,6 +995,12 @@ impl Session {
         if let Some(stroke) = self.stroke.as_mut() {
             stroke.display_tiles.clear();
         }
+    }
+
+    /// The identity of the active stroke and the tiles it painted since the last call, for a display
+    /// beside the viewport. A stroke on the GPU brush has none until it ends.
+    pub fn take_second_display_tiles(&mut self) -> Option<(u64, BTreeSet<(u32, u32)>)> {
+        self.stroke.as_mut().map(|stroke| (stroke.display_id, std::mem::take(&mut stroke.second_display_tiles)))
     }
 
     pub fn finished_display_stroke(&self, ts: usize, id: u64, previous_revision: u64) -> Option<&BTreeSet<(u32, u32)>> {

@@ -505,6 +505,10 @@ pub(crate) struct ActiveStroke {
     pub releasing: bool,
     pub display_id: u64,
     pub display_tiles: BTreeSet<(u32, u32)>,
+    /// The tiles painted since [`Session::take_second_display_tiles`]
+    pub second_display_tiles: BTreeSet<(u32, u32)>,
+    /// Where the point in space was that a surface stroke followed last
+    pub surface_tip: Option<Vec3>,
     pub ts: usize,
     /// None: the stroke edits the quick mask.
     pub target: Option<PaintTarget>,

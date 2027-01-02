@@ -1,4 +1,4 @@
-use glam::{Quat, Vec3};
+use glam::{Quat, Vec2, Vec3};
 
 /// A controller in the user's hand for one frame: where it is in the room and what it does.
 /// The room is in meters with +Y up.
@@ -17,4 +17,6 @@ pub struct Hand {
     pub squeeze: f32,
     /// Whether the grip button is squeezed enough to hold something
     pub gripping: bool,
+    /// The thumbstick: to the right along X and to the front along Y, from -1 to 1
+    pub stick: Vec2,
 }

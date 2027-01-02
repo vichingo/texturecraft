@@ -73,6 +73,26 @@ fn lifting_the_brush_leaves_a_gap() {
 }
 
 #[test]
+fn a_jump_to_another_part_leaves_no_line() {
+    let mut session = red_brush_session();
+
+    // Near the middle of the sphere a small move changes which side is nearest
+    let (left, right) = (Vec3::new(-0.1, 0.0, 0.1), Vec3::new(0.1, 0.0, 0.1));
+    assert!(session.begin_surface_stroke(left, 1.0, 1.0).unwrap());
+    assert!(session.continue_surface_stroke(right, 1.0, 1.0));
+    session.end_stroke().unwrap();
+    session.update();
+
+    // The nearest facet is not exactly straight outward, so look halfway between the two touches
+    let touched = |point| {
+        let hit = session.bvh.nearest(point, f32::MAX, &|_| true).unwrap();
+        surface_at(&session.mesh, hit.tri, hit.u, hit.v).unwrap().pos
+    };
+    assert!(red_at(&session, left) && red_at(&session, right), "both sides are painted");
+    assert!(!red_at(&session, (touched(left) + touched(right)).normalize()), "nothing in between");
+}
+
+#[test]
 fn lost_tracking_paints_nothing() {
     let mut session = red_brush_session();
 

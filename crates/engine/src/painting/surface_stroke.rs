@@ -7,6 +7,13 @@ use texturecraft_paint::nearest_surface_filtered;
 use crate::session::{Session, Tool};
 use crate::{EngineError, Result};
 
+/// The surface point may move this many times as far as the point in space that it follows, before
+/// it counts as a jump to another part of the mesh
+const LONGEST_SLIDE: f32 = 4.0;
+
+/// Surface points this many brush radii apart still belong together, however little the point moved
+const SAME_PLACE: f32 = 2.0;
+
 impl Session {
     /// Start a stroke at the surface nearest to `point` (mesh space), at most `reach` away.
     /// Returns false when nothing is in reach: the stroke starts anyway and paints once the point
@@ -37,13 +44,20 @@ impl Session {
     }
 
     /// Add a point in space to the active stroke. Returns whether the mesh was in reach; the
-    /// stroke lifts off the surface when it was not.
+    /// stroke lifts off the surface when it was not. It also starts a new run when the nearest
+    /// surface jumps to another part of the mesh, so no line joins an arm and the body beside it.
     pub fn continue_surface_stroke(&mut self, point: Vec3, reach: f32, pressure: f32) -> bool {
         let Some(active) = self.stroke.as_mut().filter(|active| !active.releasing) else { return false };
         let Some(hit) = nearest_surface_filtered(&self.mesh, &active.bvh, point, reach.max(0.0), &|_| true) else {
             active.stroke.lift();
             return false;
         };
+
+        let moved = active.surface_tip.replace(point).map_or(0.0, |tip| tip.distance(point));
+        let slid = active.stroke.last_hit().map_or(0.0, |last| last.pos.distance(hit.pos));
+        if slid > (moved * LONGEST_SLIDE).max(active.stroke.radius * SAME_PLACE) {
+            active.stroke.lift();
+        }
 
         self.continue_stroke_with(false, |stroke, context| stroke.add_surface(context, hit, pressure))
     }

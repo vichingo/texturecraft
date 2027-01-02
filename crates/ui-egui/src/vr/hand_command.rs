@@ -1,0 +1,19 @@
+use texturecraft_engine::geom::glam::Vec3;
+
+/// What the hands in the headset ask the window to do with the project
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum HandCommand {
+    /// Paint the surface nearest to a point of the model, at most `reach` away, in units of the model
+    Paint {
+        point: Vec3,
+        reach: f32,
+    },
+    /// The stroke is finished
+    Lift,
+    Undo,
+    Redo,
+    /// Make the brush this many times as large
+    Resize(f32),
+    /// Add this to the opacity of the stroke, which goes from 0 to 1
+    Strengthen(f32),
+}

@@ -89,6 +89,11 @@ impl Figure {
         self.center + self.rotation.inverse() * (point - self.position) / self.scale
     }
 
+    /// How long something of `meters` in the room is in units of the model
+    pub(super) fn to_model_length(self, meters: f32) -> f32 {
+        meters / self.scale
+    }
+
     /// Takes points in the room to the model
     pub(super) fn model_from_room(self) -> Mat4 {
         Mat4::from_scale_rotation_translation(Vec3::splat(self.scale), self.rotation, self.position - self.rotation * self.center * self.scale).inverse()
