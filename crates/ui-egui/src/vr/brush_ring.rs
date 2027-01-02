@@ -5,6 +5,7 @@ use texturecraft_render::OverlayQuad;
 
 use super::brush_look::BrushLook;
 use super::brush_sphere::brush_spheres;
+use super::brush_state::BrushState;
 use super::figure::Figure;
 
 const SEGMENTS: usize = 48;
@@ -36,14 +37,14 @@ pub(super) fn brush_line(controller: Vec3, brush: Vec3, eye: Vec3, figure: &Figu
 }
 
 /// Shows the size and strength of the brush and where it paints, in units of the model: on the surface
-/// within `reach` of `tip`, or around the tip and facing `eye` when it touches nothing. While it `paints`
-/// only a faint ring shows, so the paint stays visible.
-pub(super) fn brush_ring(surface: (&Mesh, &Bvh), tip: Vec3, reach: f32, look: BrushLook, eye: Vec3, paints: bool, figure: &Figure) -> Vec<OverlayQuad> {
+/// within `reach` of `tip`, or around the tip and facing `eye` when it touches nothing. While it
+/// paints only a faint ring shows, so the paint stays visible, and while it moves it does not stick to the surface.
+pub(super) fn brush_ring(surface: (&Mesh, &Bvh), tip: Vec3, reach: f32, look: BrushLook, eye: Vec3, state: BrushState, figure: &Figure) -> Vec<OverlayQuad> {
     let nearest = |point, distance| nearest_surface_filtered(surface.0, surface.1, point, distance, &|_| true);
     let radius = look.radius.max(figure.to_model_length(SMALLEST_RING));
     let lift = figure.to_model_length(LIFT);
 
-    let touched = nearest(tip, reach);
+    let touched = nearest(tip, reach).filter(|_| state != BrushState::Moving);
     let (center, normal) = touched.as_ref().map_or((tip, eye - tip), |hit| (hit.pos, hit.nrm));
     let Some(normal) = normal.try_normalize() else { return Vec::new() };
     let (across, up) = normal.any_orthonormal_pair();
@@ -59,8 +60,11 @@ pub(super) fn brush_ring(surface: (&Mesh, &Bvh), tip: Vec3, reach: f32, look: Br
         })
         .collect();
 
-    let mut quads = if paints { Vec::new() } else { brush_spheres(center, look, eye) };
-    let (width, opacity) = if paints { (PAINTING_WIDTH, PAINTING_OPACITY) } else { (1.0, 1.0) };
+    let (mut quads, width, opacity) = match state {
+        BrushState::Ready => (brush_spheres(center, look, false, eye), 1.0, 1.0),
+        BrushState::Moving => (brush_spheres(center, BrushLook { opacity: 1.0, ..look }, true, eye), 1.0, 1.0),
+        BrushState::Painting => (Vec::new(), PAINTING_WIDTH, PAINTING_OPACITY),
+    };
     for (half_width, color) in [(HALF_OUTLINE, OUTLINE_COLOR), (HALF_LINE, LINE_COLOR)] {
         let half_width = figure.to_model_length(half_width * width);
         for (index, (start, start_outward)) in points.iter().enumerate() {

@@ -14,6 +14,7 @@ mod brush_hands;
 mod brush_look;
 mod brush_ring;
 mod brush_sphere;
+mod brush_state;
 mod controller_model;
 mod controller_shape;
 mod controller_signs;

@@ -15,6 +15,7 @@ use super::brush_grab::BrushGrab;
 use super::brush_hands::BrushHands;
 use super::brush_look::BrushLook;
 use super::brush_ring::{brush_line, brush_ring};
+use super::brush_state::BrushState;
 use super::controller_model::ControllerModel;
 use super::controller_shape::controller_shape;
 use super::controller_signs::ControllerSigns;
@@ -186,7 +187,14 @@ impl Brush {
             return Vec::new();
         };
         let eye = figure.to_model(wearer.eyes[0].position);
-        brush_ring((mesh, bvh), figure.to_model(hand.tip), self.reach, look, eye, self.hands.is_painting(), figure)
+        let state = if self.grab.is_pulling() {
+            BrushState::Moving
+        } else if self.hands.is_painting() {
+            BrushState::Painting
+        } else {
+            BrushState::Ready
+        };
+        brush_ring((mesh, bvh), figure.to_model(hand.tip), self.reach, look, eye, state, figure)
     }
 }
 
