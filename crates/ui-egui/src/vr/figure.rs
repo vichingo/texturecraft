@@ -84,6 +84,11 @@ impl Figure {
         self.scale *= grow;
     }
 
+    /// How many times larger the model is in the room than it was as `before`
+    pub(super) fn growth_since(self, before: Figure) -> f32 {
+        self.scale / before.scale
+    }
+
     /// The point of the model at `point` in the room
     pub(super) fn to_model(self, point: Vec3) -> Vec3 {
         self.center + self.rotation.inverse() * (point - self.position) / self.scale

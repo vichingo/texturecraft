@@ -23,6 +23,7 @@ mod project_scene;
 
 use crate::TextureCraftApp;
 use crate::i18n::{tr, trf};
+use crate::vr_settings::VrSettings;
 use hand_command::HandCommand;
 use headset_loop::HeadsetLoop;
 use painter::Painter;
@@ -33,6 +34,7 @@ pub type Picture = (u32, u32, Vec<u8>);
 
 enum Request {
     Scene(Box<SceneUpdate>),
+    Settings(VrSettings),
     /// The radius of the brush in units of the model
     Brush(f32),
     /// Show a text above the brush
@@ -46,6 +48,7 @@ pub struct VrView {
     commands: Receiver<HandCommand>,
     painter: Painter,
     brush_radius: Option<f32>,
+    settings: VrSettings,
     ended: Receiver<Result<FrameTimes, String>>,
     stop: Arc<AtomicBool>,
     sent: SentScene,
@@ -55,7 +58,7 @@ pub struct VrView {
 impl VrView {
     /// Show `session` in the headset. `wake` runs when the hands did something, which [`VrView::update`]
     /// carries out, and when the VR session has ended.
-    pub fn start(session: &mut Session, wake: impl Fn() + Clone + Send + 'static) -> Result<VrView, String> {
+    pub fn start(session: &mut Session, settings: VrSettings, wake: impl Fn() + Clone + Send + 'static) -> Result<VrView, String> {
         let (requests, received) = channel();
         let (sender, ended) = channel();
         let (command_sender, commands) = channel();
@@ -85,10 +88,28 @@ impl VrView {
             })
             .map_err(|error| error.to_string())?;
 
-        let mut view =
-            VrView { requests, commands, painter: Painter::default(), brush_radius: None, ended, stop, sent: SentScene::default(), thread: Some(thread) };
+        let _ = requests.send(Request::Settings(settings));
+        let mut view = VrView {
+            requests,
+            commands,
+            painter: Painter::default(),
+            brush_radius: None,
+            settings,
+            ended,
+            stop,
+            sent: SentScene::default(),
+            thread: Some(thread),
+        };
         view.update(session);
         Ok(view)
+    }
+
+    /// Use `settings` from now on, also in the middle of a session
+    pub fn change_settings(&mut self, settings: VrSettings) {
+        if self.settings != settings {
+            self.settings = settings;
+            let _ = self.requests.send(Request::Settings(settings));
+        }
     }
 
     /// Do in `session` what the hands did, and show what changed in it since the last update
@@ -165,7 +186,7 @@ pub(crate) fn toggle(app: &mut TextureCraftApp, ctx: &egui::Context) {
     }
 
     let ctx = ctx.clone();
-    match VrView::start(&mut app.session, move || ctx.request_repaint()) {
+    match VrView::start(&mut app.session, app.ui.prefs.vr, move || ctx.request_repaint()) {
         Ok(view) => app.vr = Some(view),
         Err(error) => report(app, Err(error)),
     }
@@ -188,6 +209,7 @@ pub(crate) fn frame(app: &mut TextureCraftApp, _ctx: &egui::Context) {
         }
         return;
     }
+    view.change_settings(app.ui.prefs.vr);
     view.update(&mut app.session);
 }
 

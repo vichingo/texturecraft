@@ -13,6 +13,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     use scripted_strokes::{HAND_MOVEMENT, ScriptedStrokes, Timing};
     use texturecraft_ui_egui::vr::VrView;
+    use texturecraft_ui_egui::vr_settings::VrSettings;
 
     const PICTURE_TIMEOUT: Duration = Duration::from_secs(60);
     const UPDATE_PAUSE: Duration = Duration::from_millis(5);
@@ -25,7 +26,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let mut session = texturecraft_engine::file_cmds::open_path(&project)?;
     let started = Instant::now();
-    let mut view = VrView::start(&mut session, || {})?;
+    let mut view = VrView::start(&mut session, VrSettings::default(), || {})?;
     println!("project handed to the headset after {:?}", started.elapsed());
     let (width, height, pixels) = match view.picture().recv_timeout(PICTURE_TIMEOUT) {
         Ok(picture) => picture,

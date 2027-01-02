@@ -327,6 +327,8 @@ pub struct Prefs {
     /// app's default cache directory. Large temporary files (cooked material maps, MaterialCraft
     /// hand-offs) go to its `work` folder.
     pub local_cache_directory: String,
+    /// Settings > VR options (Windows)
+    pub vr: crate::vr_settings::VrSettings,
 }
 
 /// The orbit speed the built-in navigation runs at.
@@ -370,6 +372,7 @@ impl Default for Prefs {
             save_preprocessed_scene_files: true,
             live_preview_baking: true,
             local_cache_directory: String::new(),
+            vr: crate::vr_settings::VrSettings::default(),
         }
     }
 }

@@ -4,9 +4,8 @@ use eframe::egui_wgpu::{self, RendererOptions, ScreenDescriptor};
 use texturecraft_engine::geom::glam::{Mat4, Vec3, Vec4};
 use texturecraft_engine::geom::primitives;
 use texturecraft_render::{Renderer, wgpu};
-use texturecraft_xr::Wearer;
+use texturecraft_xr::{Hand, Wearer};
 
-use super::brush_hands::PAINT_HAND;
 use super::figure::Figure;
 
 /// Size of the picture in pixels, and its pixels per point of text
@@ -100,10 +99,10 @@ impl Label {
         }
     }
 
-    /// Hold the sign above the brush, facing the user, until its text is old
-    pub(super) fn place(&self, renderer: &mut Renderer, queue: &wgpu::Queue, wearer: &Wearer, figure: &Figure) {
+    /// Hold the sign above the brush in the painting `hand`, facing the user, until its text is old
+    pub(super) fn place(&self, renderer: &mut Renderer, queue: &wgpu::Queue, wearer: &Wearer, hand: Option<&Hand>, figure: &Figure) {
         let fresh = self.written.is_some_and(|written| written.elapsed() < SHOWN);
-        let placement = wearer.hands[PAINT_HAND].filter(|_| fresh).and_then(|hand| {
+        let placement = hand.filter(|_| fresh).and_then(|hand| {
             let center = hand.tip + Vec3::Y * ABOVE;
             let head = (wearer.eyes[0].position + wearer.eyes[1].position) * 0.5;
             Some(figure.model_from_room() * facing(center, head)?)

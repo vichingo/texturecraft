@@ -26,6 +26,7 @@ use crate::file_dialogs::Bound;
 use crate::i18n::{LANGUAGES, SYSTEM_LANGUAGE, n_, tr, trf};
 use crate::project_form::NOT_AVAILABLE;
 use crate::state::{CAMERA_SPEED_RANGE, Prefs};
+use crate::vr_settings::{BrushScaling, PaintingHand};
 use crate::zoom_axis::ZoomAxis;
 
 mod libraries_page;
@@ -87,6 +88,8 @@ mod key {
     pub(super) const WHEEL_SPEED: &str = "general.wheelSpeed";
     pub(super) const WHEEL_INVERSE: &str = "general.wheelInverse";
     pub(super) const ZOOM_AXIS: &str = "general.zoomAxis";
+    pub(super) const VR_PAINTING_HAND: &str = "general.vrPaintingHand";
+    pub(super) const VR_BRUSH_SCALING: &str = "general.vrBrushScaling";
     pub(super) const SAVE_PREPROCESSED: &str = "general.savePreprocessedScenes";
     pub(super) const LIVE_PREVIEW_BAKING: &str = "general.livePreviewBaking";
     pub(super) const GPU_RAYTRACING: &str = "general.gpuRaytracing";
@@ -519,6 +522,19 @@ fn general_groups<'a>(prefs: &'a Prefs, shown: &'a GeneralShown) -> Vec<GroupSpe
             .tooltip(tr("Choose the drag axis for the 3D view and the Zoom buttons in both views.")),
     ];
 
+    let hands = PaintingHand::ALL.into_iter().map(|hand| Entry::new(hand.label(), tr(hand.label()))).collect();
+    let scalings = BrushScaling::ALL.into_iter().map(|scaling| Entry::new(scaling.label(), tr(scaling.label()))).collect();
+    let vr = vec![
+        RowSpec::new(key::VR_PAINTING_HAND, tr("Painting hand"), RowKind::choice(prefs.vr.painting_hand.label(), hands))
+            .keywords("vr headset controller left right handed")
+            .tooltip(tr("The hand that paints in VR and changes the brush with its thumbstick. The thumbstick of the other hand undoes and redoes.")),
+        RowSpec::new(key::VR_BRUSH_SCALING, tr("Brush when resizing the model"), RowKind::choice(prefs.vr.brush_scaling.label(), scalings))
+            .keywords("vr headset scale")
+            .tooltip(tr(
+                "What the brush does when you make the model larger or smaller with both hands. A brush that stays the same size in the hand paints finer detail on a larger model.",
+            )),
+    ];
+
     let (gpu_raytracing_enabled, gpu_raytracing_ticked) = gpu_raytracing_check(shown.gpu_raytracing_supported, prefs.gpu_raytracing);
     let baking = vec![
         // The browser has no local cache directory to keep them in
@@ -611,6 +627,9 @@ fn general_groups<'a>(prefs: &'a Prefs, shown: &'a GeneralShown) -> Vec<GroupSpe
     ));
     #[cfg(target_arch = "wasm32")]
     let autosave = None;
+
+    // VR runs only on Windows
+    let vr = cfg!(windows).then(|| GroupSpec::new(Some(tr("VR OPTIONS")), vr));
     [
         GroupSpec::new(Some(tr("INTERFACE OPTIONS")), interface),
         GroupSpec::new(Some(tr("LAYER STACK OPTIONS")), layer_stack),
@@ -623,6 +642,7 @@ fn general_groups<'a>(prefs: &'a Prefs, shown: &'a GeneralShown) -> Vec<GroupSpe
     ]
     .into_iter()
     .chain(autosave)
+    .chain(vr)
     .collect()
 }
 
@@ -643,6 +663,12 @@ fn set_general(prefs: &mut Prefs, shown: &GeneralShown, key: &str, value: PrefVa
         (key::WHEEL_SPEED, PrefValue::Float(value)) => prefs.wheel_speed = camera_speed(value),
         (key::WHEEL_INVERSE, PrefValue::Bool(on)) => prefs.wheel_inverse = on,
         (key::ZOOM_AXIS, PrefValue::Choice(id)) => prefs.zoom_axis = ZoomAxis::ALL.into_iter().find(|axis| axis.label() == id).unwrap_or_default(),
+        (key::VR_PAINTING_HAND, PrefValue::Choice(id)) => {
+            prefs.vr.painting_hand = PaintingHand::ALL.into_iter().find(|hand| hand.label() == id).unwrap_or_default();
+        }
+        (key::VR_BRUSH_SCALING, PrefValue::Choice(id)) => {
+            prefs.vr.brush_scaling = BrushScaling::ALL.into_iter().find(|scaling| scaling.label() == id).unwrap_or_default();
+        }
         (key::SAVE_PREPROCESSED, PrefValue::Bool(on)) => prefs.save_preprocessed_scene_files = on,
         (key::LIVE_PREVIEW_BAKING, PrefValue::Bool(on)) => prefs.live_preview_baking = on,
         (key::GPU_RAYTRACING, PrefValue::Bool(on)) => prefs.gpu_raytracing = on,

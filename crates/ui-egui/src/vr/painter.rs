@@ -19,6 +19,9 @@ pub(super) struct Painter {
     stroke: Option<HandStroke>,
     /// The mesh whose diagonal was measured, and that diagonal
     diagonal: Option<(u64, f32)>,
+    /// The size a brush that keeps its size in the hand should have, also beyond what a brush can have,
+    /// so it is back at its old size when the model is
+    size_in_hand: Option<f32>,
 }
 
 /// A pull of the trigger, also when the project refused the stroke
@@ -38,6 +41,17 @@ impl Painter {
             HandCommand::Resize(growth) => {
                 let size = &mut session.tool.brush.size;
                 *size = (*size * growth).clamp(MIN_BRUSH_SIZE, MAX_BRUSH_SIZE);
+                Ok(Some(brush_values(session)))
+            }
+            HandCommand::Rescale(growth) => {
+                let size = &mut session.tool.brush.size;
+                let limited = |size: f32| size.clamp(MIN_BRUSH_SIZE, MAX_BRUSH_SIZE);
+
+                // The user may have chosen another size since
+                let before = self.size_in_hand.filter(|before| limited(*before) == *size).unwrap_or(*size);
+                let wanted = before / growth;
+                self.size_in_hand = Some(wanted);
+                *size = limited(wanted);
                 Ok(Some(brush_values(session)))
             }
             HandCommand::Strengthen(more) => {
@@ -111,4 +125,27 @@ fn brush_values(session: &Session) -> String {
     let brush = &session.tool.brush;
     let (size, opacity) = (percent(brush.size / MAX_BRUSH_SIZE * PERCENT), percent(brush.opacity * PERCENT));
     format!("{} {size}\n{} {opacity}", tr("Size"), tr("Stroke opacity"))
+}
+
+#[cfg(test)]
+mod tests {
+    use texturecraft_engine::geom::primitives;
+
+    use super::*;
+
+    #[test]
+    fn a_brush_that_keeps_its_size_in_the_hand_covers_less_of_a_larger_model_and_comes_back() {
+        let mut session = Session::new_project("t", primitives::sphere(1.0, 8, 6), "builtin:sphere", None, 128).unwrap();
+        let mut painter = Painter::default();
+        let start = session.tool.brush.size;
+
+        painter.run(&mut session, HandCommand::Rescale(2.0));
+        assert!((session.tool.brush.size - start / 2.0).abs() < 1e-6);
+
+        // Far beyond the smallest brush and back
+        painter.run(&mut session, HandCommand::Rescale(1e6));
+        assert!(session.tool.brush.size >= MIN_BRUSH_SIZE);
+        painter.run(&mut session, HandCommand::Rescale(0.5e-6));
+        assert!((session.tool.brush.size - start).abs() < 1e-4);
+    }
 }

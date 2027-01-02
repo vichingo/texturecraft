@@ -14,6 +14,8 @@ pub(super) enum HandCommand {
     Redo,
     /// Make the brush this many times as large
     Resize(f32),
+    /// The model grew this many times in the room, and the brush keeps its size in the hand
+    Rescale(f32),
     /// Add this to the opacity of the stroke, which goes from 0 to 1
     Strengthen(f32),
 }

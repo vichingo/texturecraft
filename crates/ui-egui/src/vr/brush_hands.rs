@@ -3,14 +3,11 @@ use texturecraft_xr::Hand;
 
 use super::figure::Figure;
 use super::hand_command::HandCommand;
+use crate::vr_settings::{BrushScaling, PaintingHand, VrSettings};
 
 /// The left and the right hand in a [`texturecraft_xr::Wearer`]
 const LEFT: usize = 0;
 const RIGHT: usize = 1;
-
-/// The hand that paints; the other one undoes and redoes
-pub(super) const PAINT_HAND: usize = RIGHT;
-const OTHER_HAND: usize = LEFT;
 
 /// How far the trigger goes in to start painting, and how far back to stop
 const START_PAINTING: f32 = 0.25;
@@ -37,29 +34,53 @@ const STRENGTHENING: f32 = 0.6;
 /// Turns what the hands do into commands
 #[derive(Default)]
 pub(super) struct BrushHands {
+    settings: VrSettings,
     painting: bool,
     flicked: bool,
     attached: bool,
 }
 
 impl BrushHands {
+    pub(super) fn new(settings: VrSettings) -> BrushHands {
+        BrushHands { settings, ..BrushHands::default() }
+    }
+
+    /// The hand that paints
+    pub(super) fn painting<'a>(&self, hands: &'a [Option<Hand>; 2]) -> Option<&'a Hand> {
+        let side = match self.settings.painting_hand {
+            PaintingHand::Left => LEFT,
+            PaintingHand::Right => RIGHT,
+        };
+        hands[side].as_ref()
+    }
+
+    /// The hand that undoes and redoes
+    fn other<'a>(&self, hands: &'a [Option<Hand>; 2]) -> Option<&'a Hand> {
+        let side = match self.settings.painting_hand {
+            PaintingHand::Left => RIGHT,
+            PaintingHand::Right => LEFT,
+        };
+        hands[side].as_ref()
+    }
+
     /// How close to the model the brush paints now, in units of the model. `near` tells
     /// whether the surface is within a distance of a point.
-    pub(super) fn reach(&mut self, hand: Option<&Hand>, figure: &Figure, radius: f32, near: impl Fn(Vec3, f32) -> bool) -> f32 {
+    pub(super) fn reach(&mut self, hands: &[Option<Hand>; 2], figure: &Figure, radius: f32, near: impl Fn(Vec3, f32) -> bool) -> f32 {
         let attach = radius.max(figure.to_model_length(TOUCH));
         let let_go = attach + figure.to_model_length(HOLD_ON);
         let reach = if self.attached { let_go } else { attach };
 
-        self.attached = hand.is_some_and(|hand| near(figure.to_model(hand.tip), reach));
+        self.attached = self.painting(hands).is_some_and(|hand| near(figure.to_model(hand.tip), reach));
         if self.attached { let_go } else { attach }
     }
 
-    /// What the hands want after another `seconds`, with a brush that paints within `reach` of the model
-    pub(super) fn commands(&mut self, hands: &[Option<Hand>; 2], figure: &Figure, reach: f32, seconds: f32) -> Vec<HandCommand> {
+    /// What the hands want after another `seconds`, in which the model `grew` this many times, with a brush
+    /// that paints within `reach` of the model
+    pub(super) fn commands(&mut self, hands: &[Option<Hand>; 2], figure: &Figure, reach: f32, grew: f32, seconds: f32) -> Vec<HandCommand> {
         let mut commands = Vec::new();
 
         // A hand that holds the model does not paint
-        let brush = hands[PAINT_HAND].filter(|hand| !hand.gripping);
+        let brush = self.painting(hands).copied().filter(|hand| !hand.gripping);
         let pull = if self.painting { STOP_PAINTING } else { START_PAINTING };
         match brush.filter(|hand| hand.trigger >= pull) {
             Some(hand) => {
@@ -73,8 +94,12 @@ impl BrushHands {
         if !self.painting {
             commands.extend(brush.and_then(|hand| adjust(&hand, seconds)));
         }
-        let flick = hands[OTHER_HAND].and_then(|hand| self.flick(&hand));
+        let flick = self.other(hands).copied().and_then(|hand| self.flick(&hand));
         commands.extend(flick.filter(|_| !self.painting));
+
+        if self.settings.brush_scaling == BrushScaling::SameInHand && grew != 1.0 {
+            commands.push(HandCommand::Rescale(grew));
+        }
         commands
     }
 
@@ -122,6 +147,9 @@ mod tests {
     const REACH: f32 = 1.0;
     const FRAME: f32 = 0.01;
 
+    /// The model keeps its size
+    const SAME: f32 = 1.0;
+
     fn figure() -> Figure {
         let eye = Eye { position: Vec3::ZERO, rotation: Quat::IDENTITY, half_height: 1.0, size: [1000, 1000] };
         Figure::in_front_of(&[eye; 2], (Vec3::ZERO, Vec3::splat(100.0)))
@@ -142,7 +170,7 @@ mod tests {
     }
 
     fn brush_hand(hands: &mut BrushHands, hand: Option<Hand>) -> Vec<HandCommand> {
-        hands.commands(&[None, hand], &figure(), REACH, FRAME)
+        hands.commands(&[None, hand], &figure(), REACH, SAME, FRAME)
     }
 
     #[test]
@@ -176,7 +204,8 @@ mod tests {
     #[test]
     fn one_push_of_the_other_stick_undoes_or_redoes_one_step() {
         let mut hands = BrushHands::default();
-        let mut pushed = |side, trigger| hands.commands(&[Some(hand(0.0, Vec2::new(side, 0.0))), Some(hand(trigger, Vec2::ZERO))], &figure(), REACH, FRAME);
+        let mut pushed =
+            |side, trigger| hands.commands(&[Some(hand(0.0, Vec2::new(side, 0.0))), Some(hand(trigger, Vec2::ZERO))], &figure(), REACH, SAME, FRAME);
 
         assert_eq!(pushed(-1.0, 0.0), [HandCommand::Undo]);
         assert_eq!(pushed(-1.0, 0.0), [], "held");
@@ -188,12 +217,34 @@ mod tests {
     }
 
     #[test]
+    fn a_left_handed_painter_has_all_controls_the_other_way_around() {
+        let mut hands = BrushHands::new(VrSettings { painting_hand: PaintingHand::Left, ..VrSettings::default() });
+        let mut held = |left, right| hands.commands(&[Some(left), Some(right)], &figure(), REACH, SAME, FRAME);
+        let rest = hand(0.0, Vec2::ZERO);
+
+        assert!(matches!(held(hand(1.0, Vec2::ZERO), rest)[..], [HandCommand::Paint { .. }]));
+        assert_eq!(held(rest, hand(1.0, Vec2::ZERO)), [HandCommand::Lift], "the right trigger does not paint");
+        assert!(matches!(held(hand(0.0, Vec2::Y), rest)[..], [HandCommand::Resize(_)]));
+        assert_eq!(held(rest, hand(0.0, Vec2::NEG_X)), [HandCommand::Undo]);
+    }
+
+    #[test]
+    fn only_a_brush_that_keeps_its_size_in_the_hand_follows_a_growing_model() {
+        let gripping = Some(Hand { gripping: true, ..hand(0.0, Vec2::ZERO) });
+        for (brush_scaling, expected) in [(BrushScaling::WithModel, vec![]), (BrushScaling::SameInHand, vec![HandCommand::Rescale(2.0)])] {
+            let mut hands = BrushHands::new(VrSettings { brush_scaling, ..VrSettings::default() });
+            assert_eq!(hands.commands(&[gripping; 2], &figure(), REACH, 2.0, FRAME), expected);
+            assert_eq!(hands.commands(&[gripping; 2], &figure(), REACH, SAME, FRAME), []);
+        }
+    }
+
+    #[test]
     fn an_attached_brush_holds_on_farther_than_it_attaches() {
         let figure = figure();
         let mut hands = BrushHands::default();
         let mut reaches = |away: f32| {
             let away = figure.to_model_length(away);
-            let reach = hands.reach(Some(&hand(0.0, Vec2::ZERO)), &figure, 0.0, |_, reach| away <= reach);
+            let reach = hands.reach(&[None, Some(hand(0.0, Vec2::ZERO))], &figure, 0.0, |_, reach| away <= reach);
             away <= reach
         };
 

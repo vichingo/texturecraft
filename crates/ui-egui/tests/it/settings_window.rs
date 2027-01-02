@@ -300,6 +300,33 @@ fn the_zoom_axis_is_committed_by_ok_and_restored_from_ui_storage() {
     assert_eq!(restored.prefs.zoom_axis, ZoomAxis::Horizontal, "the axis is kept between runs");
 }
 
+#[cfg(windows)]
+#[test]
+fn the_vr_choices_are_committed_by_ok_and_restored_from_ui_storage() {
+    use texturecraft_ui_egui::vr_settings::{BrushScaling, PaintingHand, VrSettings};
+
+    let mut h = harness(texturecraft_engine::sample_session(128, 32).unwrap());
+    open_settings(&mut h);
+    for (row, choice) in [("Painting hand", PaintingHand::Left.label()), ("Brush when resizing the model", BrushScaling::SameInHand.label())] {
+        h.get_by_role_and_label(Role::ComboBox, row).scroll_to_me();
+        h.run_steps(3);
+        h.get_by_role_and_label(Role::ComboBox, row).click();
+        h.run_steps(3);
+        h.query_all_by_label(choice).find(|node| node.accesskit_node().role() != Role::ComboBox).expect("the choice in the open list").click();
+        h.run_steps(3);
+    }
+    assert_eq!(h.state().ui.prefs.vr, VrSettings::default(), "the choices wait for OK");
+
+    click(&mut h, "OK");
+    let chosen = VrSettings { painting_hand: PaintingHand::Left, brush_scaling: BrushScaling::SameInHand };
+    assert_eq!(h.state().ui.prefs.vr, chosen);
+
+    let mut storage = MemoryStorage::default();
+    eframe::App::save(h.state_mut(), &mut storage);
+    let restored: UiState = serde_json::from_str(&storage.values["ui.json"]).unwrap();
+    assert_eq!(restored.prefs.vr, chosen, "kept between runs");
+}
+
 #[test]
 fn a_library_location_is_added_removed_and_kept() {
     let mut h = harness(Session::closed().unwrap());

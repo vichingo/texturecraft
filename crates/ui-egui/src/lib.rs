@@ -233,6 +233,7 @@ pub mod viewport;
 mod viewport_mesh_bounds;
 #[cfg(windows)]
 pub mod vr;
+pub mod vr_settings;
 mod warp_checker;
 #[cfg(target_arch = "wasm32")]
 pub mod web_assets;

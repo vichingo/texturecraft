@@ -11,7 +11,7 @@ use texturecraft_render::gpu_composite::{CompositeProgram, GPU_PIPELINES_PENDING
 use texturecraft_render::{Frame, OverlayQuad, Renderer, ViewKind, wgpu};
 use texturecraft_xr::{Eye, FrameTimes, Hand, VrSession, VrStep, Wearer};
 
-use super::brush_hands::{BrushHands, PAINT_HAND};
+use super::brush_hands::BrushHands;
 use super::brush_ring::brush_ring;
 use super::controller_model::ControllerModel;
 use super::controller_shape::controller_shape;
@@ -21,6 +21,7 @@ use super::hold::Hold;
 use super::label::Label;
 use super::project_scene::{Look, SceneUpdate, SetMaterial};
 use super::{Picture, Request};
+use crate::vr_settings::VrSettings;
 
 /// The renderer's view for each eye
 const EYE_VIEWS: [u64; 2] = [1, 2];
@@ -103,6 +104,7 @@ impl HeadsetLoop {
             for request in requests.try_iter() {
                 match request {
                     Request::Scene(update) => self.scene.apply(self.vr.device(), self.vr.queue(), *update),
+                    Request::Settings(settings) => self.scene.brush.change_hands(settings),
                     Request::Brush(radius) => self.scene.brush.radius = Some(radius),
                     Request::Label(text) => self.scene.label.write(self.vr.device(), self.vr.queue(), &text),
                     Request::Picture(sender) => self.scene.pictures.push(sender),
@@ -138,14 +140,19 @@ impl HeadsetLoop {
 }
 
 impl Brush {
-    /// Tell the window what the hands do now
-    fn follow(&mut self, hands: &[Option<Hand>; 2], surface: Option<&(Arc<Mesh>, Arc<Bvh>)>, figure: &Figure) {
+    fn change_hands(&mut self, settings: VrSettings) {
+        self.let_go();
+        self.hands = BrushHands::new(settings);
+    }
+
+    /// Tell the window what the hands do now that the model `grew` this many times
+    fn follow(&mut self, hands: &[Option<Hand>; 2], surface: Option<&(Arc<Mesh>, Arc<Bvh>)>, figure: &Figure, grew: f32) {
         let seconds = self.moved.elapsed().as_secs_f32().min(LONGEST_FRAME);
         self.moved = Instant::now();
         if let Some(radius) = self.radius {
             let near = |point, reach| surface.is_some_and(|(mesh, bvh)| nearest_surface_filtered(mesh, bvh, point, reach, &|_| true).is_some());
-            self.reach = self.hands.reach(hands[PAINT_HAND].as_ref(), figure, radius, near);
-            (self.commands)(self.hands.commands(hands, figure, self.reach, seconds));
+            self.reach = self.hands.reach(hands, figure, radius, near);
+            (self.commands)(self.hands.commands(hands, figure, self.reach, grew, seconds));
         }
     }
 
@@ -154,7 +161,8 @@ impl Brush {
     }
 
     fn ring(&self, wearer: &Wearer, surface: Option<&(Arc<Mesh>, Arc<Bvh>)>, figure: &Figure) -> Vec<OverlayQuad> {
-        let Some((hand, (mesh, bvh), radius)) = wearer.hands[PAINT_HAND].zip(surface).zip(self.radius).map(|((hand, surface), radius)| (hand, surface, radius))
+        let Some((hand, (mesh, bvh), radius)) =
+            self.hands.painting(&wearer.hands).zip(surface).zip(self.radius).map(|((hand, surface), radius)| (hand, surface, radius))
         else {
             return Vec::new();
         };
@@ -250,16 +258,17 @@ impl Scene {
         if let (Some(look), Some(bounds)) = (&self.look, self.bounds) {
             let mut figure = self.figure.unwrap_or_else(|| Figure::in_front_of(&wearer.eyes, bounds));
             if worn {
+                let before = figure;
                 self.hold.carry(&mut figure, &wearer.hands);
                 self.figure = Some(figure);
-                self.brush.follow(&wearer.hands, self.surface.as_ref(), &figure);
+                self.brush.follow(&wearer.hands, self.surface.as_ref(), &figure, figure.growth_since(before));
             }
 
             for (controller, hand) in self.controllers.iter().flatten().zip(&wearer.hands) {
                 controller.place(&mut self.renderer, queue, hand.as_ref(), &figure);
             }
 
-            self.label.place(&mut self.renderer, queue, wearer, &figure);
+            self.label.place(&mut self.renderer, queue, wearer, self.brush.hands.painting(&wearer.hands), &figure);
             let ring = self.brush.ring(wearer, self.surface.as_ref(), &figure);
 
             let bars = self.controllers.is_none();

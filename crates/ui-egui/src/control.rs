@@ -482,6 +482,7 @@ fn refresh_draft_preferences(draft: &mut Prefs, previous: &Prefs, current: &Pref
         save_preprocessed_scene_files,
         live_preview_baking,
         local_cache_directory,
+        vr,
     );
 }
 
