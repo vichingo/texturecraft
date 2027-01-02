@@ -26,7 +26,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let mut session = texturecraft_engine::file_cmds::open_path(&project)?;
     let started = Instant::now();
-    let mut view = VrView::start(&mut session, VrSettings::default(), || {})?;
+    let mut view = VrView::start(&mut session, VrSettings::default(), [0.0; 3], || {})?;
     println!("project handed to the headset after {:?}", started.elapsed());
     let (width, height, pixels) = match view.picture().recv_timeout(PICTURE_TIMEOUT) {
         Ok(picture) => picture,

@@ -23,7 +23,7 @@ const HOLD_ON: f32 = 0.045;
 const STICK_REST: f32 = 0.3;
 
 /// How far the thumbstick goes to undo or redo one step, and how far back before it can again
-const FLICK: f32 = 0.7;
+pub(super) const FLICK: f32 = 0.7;
 const FLICK_BACK: f32 = 0.4;
 
 /// What a fully tilted thumbstick does in a second: the brush grows by this power of e, and the
@@ -45,6 +45,15 @@ impl BrushHands {
         BrushHands { settings, ..BrushHands::default() }
     }
 
+    pub(super) fn painting_hand(&self) -> PaintingHand {
+        self.settings.painting_hand
+    }
+
+    /// Whether a stroke is under way
+    pub(super) fn is_painting(&self) -> bool {
+        self.painting
+    }
+
     /// The hand that paints
     pub(super) fn painting<'a>(&self, hands: &'a [Option<Hand>; 2]) -> Option<&'a Hand> {
         let side = match self.settings.painting_hand {
@@ -54,8 +63,8 @@ impl BrushHands {
         hands[side].as_ref()
     }
 
-    /// The hand that undoes and redoes
-    fn other<'a>(&self, hands: &'a [Option<Hand>; 2]) -> Option<&'a Hand> {
+    /// The hand that undoes and redoes and pulls the brush
+    pub(super) fn other<'a>(&self, hands: &'a [Option<Hand>; 2]) -> Option<&'a Hand> {
         let side = match self.settings.painting_hand {
             PaintingHand::Left => RIGHT,
             PaintingHand::Right => LEFT,

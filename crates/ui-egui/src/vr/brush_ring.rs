@@ -3,6 +3,8 @@ use texturecraft_engine::geom::{Bvh, Mesh};
 use texturecraft_engine::paint::nearest_surface_filtered;
 use texturecraft_render::OverlayQuad;
 
+use super::brush_look::BrushLook;
+use super::brush_sphere::brush_spheres;
 use super::figure::Figure;
 
 const SEGMENTS: usize = 48;
@@ -11,6 +13,10 @@ const SEGMENTS: usize = 48;
 /// color, in meters
 const HALF_LINE: f32 = 0.0004;
 const HALF_OUTLINE: f32 = 0.0009;
+
+/// While it paints the ring is this much thinner and covers this much, so the paint shows
+const PAINTING_WIDTH: f32 = 0.5;
+const PAINTING_OPACITY: f32 = 0.5;
 
 const LINE_COLOR: [f32; 3] = [1.0; 3];
 const OUTLINE_COLOR: [f32; 3] = [0.0; 3];
@@ -21,11 +27,20 @@ const LIFT: f32 = 0.0008;
 /// The ring of a tiny brush stays this large, in meters, so the eyes can find it
 const SMALLEST_RING: f32 = 0.002;
 
-/// A ring that shows the size of the brush and where it paints, in units of the model: on the surface
-/// within `reach` of `tip`, or around the tip and facing `eye` when it touches nothing
-pub(super) fn brush_ring(surface: (&Mesh, &Bvh), tip: Vec3, reach: f32, radius: f32, eye: Vec3, figure: &Figure) -> Vec<OverlayQuad> {
+/// A thin line from the front of the controller to a brush that floats beside it, all in the room, in
+/// units of the model
+pub(super) fn brush_line(controller: Vec3, brush: Vec3, eye: Vec3, figure: &Figure) -> Option<OverlayQuad> {
+    let across = (brush - controller).cross(eye - controller).try_normalize()? * HALF_LINE;
+    let corners = [controller - across, controller + across, brush + across, brush - across];
+    Some(OverlayQuad { corners: corners.map(|corner| figure.to_model(corner)), color: LINE_COLOR, opacity: 1.0 })
+}
+
+/// Shows the size and strength of the brush and where it paints, in units of the model: on the surface
+/// within `reach` of `tip`, or around the tip and facing `eye` when it touches nothing. While it `paints`
+/// only a faint ring shows, so the paint stays visible.
+pub(super) fn brush_ring(surface: (&Mesh, &Bvh), tip: Vec3, reach: f32, look: BrushLook, eye: Vec3, paints: bool, figure: &Figure) -> Vec<OverlayQuad> {
     let nearest = |point, distance| nearest_surface_filtered(surface.0, surface.1, point, distance, &|_| true);
-    let radius = radius.max(figure.to_model_length(SMALLEST_RING));
+    let radius = look.radius.max(figure.to_model_length(SMALLEST_RING));
     let lift = figure.to_model_length(LIFT);
 
     let touched = nearest(tip, reach);
@@ -44,9 +59,10 @@ pub(super) fn brush_ring(surface: (&Mesh, &Bvh), tip: Vec3, reach: f32, radius: 
         })
         .collect();
 
-    let mut quads = Vec::with_capacity(SEGMENTS * 2);
+    let mut quads = if paints { Vec::new() } else { brush_spheres(center, look, eye) };
+    let (width, opacity) = if paints { (PAINTING_WIDTH, PAINTING_OPACITY) } else { (1.0, 1.0) };
     for (half_width, color) in [(HALF_OUTLINE, OUTLINE_COLOR), (HALF_LINE, LINE_COLOR)] {
-        let half_width = figure.to_model_length(half_width);
+        let half_width = figure.to_model_length(half_width * width);
         for (index, (start, start_outward)) in points.iter().enumerate() {
             let (end, end_outward) = points[(index + 1) % SEGMENTS];
             quads.push(OverlayQuad {
@@ -57,7 +73,7 @@ pub(super) fn brush_ring(surface: (&Mesh, &Bvh), tip: Vec3, reach: f32, radius: 
                     end - end_outward * half_width,
                 ],
                 color,
-                opacity: 1.0,
+                opacity,
             });
         }
     }

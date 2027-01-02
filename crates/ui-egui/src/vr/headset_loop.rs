@@ -11,17 +11,21 @@ use texturecraft_render::gpu_composite::{CompositeProgram, GPU_PIPELINES_PENDING
 use texturecraft_render::{Frame, OverlayQuad, Renderer, ViewKind, wgpu};
 use texturecraft_xr::{Eye, FrameTimes, Hand, VrSession, VrStep, Wearer};
 
+use super::brush_grab::BrushGrab;
 use super::brush_hands::BrushHands;
-use super::brush_ring::brush_ring;
+use super::brush_look::BrushLook;
+use super::brush_ring::{brush_line, brush_ring};
 use super::controller_model::ControllerModel;
 use super::controller_shape::controller_shape;
+use super::controller_signs::ControllerSigns;
 use super::figure::Figure;
 use super::hand_command::HandCommand;
 use super::hold::Hold;
 use super::label::Label;
+use super::picture_maker::PictureMaker;
 use super::project_scene::{Look, SceneUpdate, SetMaterial};
 use super::{Picture, Request};
-use crate::vr_settings::VrSettings;
+use crate::vr_settings::{PaintingHand, VrSettings};
 
 /// The renderer's view for each eye
 const EYE_VIEWS: [u64; 2] = [1, 2];
@@ -65,15 +69,18 @@ struct Scene {
     /// The real controllers, or `None` to show bars
     controllers: Option<[ControllerModel; 2]>,
     brush: Brush,
+    maker: PictureMaker,
     label: Label,
+    signs: ControllerSigns,
     pictures: Vec<Sender<Picture>>,
 }
 
 /// The brush in the user's hand
 struct Brush {
     hands: BrushHands,
-    /// In units of the model, or `None` until the window tells it
-    radius: Option<f32>,
+    grab: BrushGrab,
+    /// `None` until the window tells it
+    look: Option<BrushLook>,
     /// How close to the model it paints, in units of the model
     reach: f32,
     moved: Instant,
@@ -105,8 +112,9 @@ impl HeadsetLoop {
                 match request {
                     Request::Scene(update) => self.scene.apply(self.vr.device(), self.vr.queue(), *update),
                     Request::Settings(settings) => self.scene.brush.change_hands(settings),
-                    Request::Brush(radius) => self.scene.brush.radius = Some(radius),
-                    Request::Label(text) => self.scene.label.write(self.vr.device(), self.vr.queue(), &text),
+                    Request::BrushOffset(offset) => self.scene.brush.grab = BrushGrab::new(offset),
+                    Request::Brush(look) => self.scene.brush.look = Some(look),
+                    Request::Label(text) => self.scene.write_label(self.vr.device(), self.vr.queue(), &text),
                     Request::Picture(sender) => self.scene.pictures.push(sender),
                 }
             }
@@ -145,11 +153,24 @@ impl Brush {
         self.hands = BrushHands::new(settings);
     }
 
+    /// Let the other hand pull the brush; returns the hands with the tip of the painting one at the brush
+    fn hold(&mut self, hands: &[Option<Hand>; 2]) -> [Option<Hand>; 2] {
+        let (side, brush) = (self.hands.painting_hand(), self.hands.painting(hands));
+        if let Some(offset) = self.grab.follow(side, brush, self.hands.other(hands), self.hands.is_painting()) {
+            (self.commands)(vec![HandCommand::PlaceBrush(offset)]);
+        }
+        let brush = brush.map(|hand| self.grab.with_brush(side, *hand));
+        match side {
+            PaintingHand::Left => [brush, hands[1]],
+            PaintingHand::Right => [hands[0], brush],
+        }
+    }
+
     /// Tell the window what the hands do now that the model `grew` this many times
     fn follow(&mut self, hands: &[Option<Hand>; 2], surface: Option<&(Arc<Mesh>, Arc<Bvh>)>, figure: &Figure, grew: f32) {
         let seconds = self.moved.elapsed().as_secs_f32().min(LONGEST_FRAME);
         self.moved = Instant::now();
-        if let Some(radius) = self.radius {
+        if let Some(BrushLook { radius, .. }) = self.look {
             let near = |point, reach| surface.is_some_and(|(mesh, bvh)| nearest_surface_filtered(mesh, bvh, point, reach, &|_| true).is_some());
             self.reach = self.hands.reach(hands, figure, radius, near);
             (self.commands)(self.hands.commands(hands, figure, self.reach, grew, seconds));
@@ -161,18 +182,18 @@ impl Brush {
     }
 
     fn ring(&self, wearer: &Wearer, surface: Option<&(Arc<Mesh>, Arc<Bvh>)>, figure: &Figure) -> Vec<OverlayQuad> {
-        let Some((hand, (mesh, bvh), radius)) =
-            self.hands.painting(&wearer.hands).zip(surface).zip(self.radius).map(|((hand, surface), radius)| (hand, surface, radius))
-        else {
+        let (Some(hand), Some((mesh, bvh)), Some(look)) = (self.hands.painting(&wearer.hands), surface, self.look) else {
             return Vec::new();
         };
-        brush_ring((mesh, bvh), figure.to_model(hand.tip), self.reach, radius, figure.to_model(wearer.eyes[0].position), figure)
+        let eye = figure.to_model(wearer.eyes[0].position);
+        brush_ring((mesh, bvh), figure.to_model(hand.tip), self.reach, look, eye, self.hands.is_painting(), figure)
     }
 }
 
 impl Scene {
     fn new(mut renderer: Renderer, controllers: Option<[ControllerModel; 2]>, device: &wgpu::Device, language: &str, commands: CommandSender) -> Scene {
-        let label = Label::new(&mut renderer, device, language);
+        let label = Label::new(&mut renderer, device);
+        let signs = ControllerSigns::new(&mut renderer, device);
         Scene {
             renderer,
             bounds: None,
@@ -182,10 +203,16 @@ impl Scene {
             figure: None,
             hold: Hold::default(),
             controllers,
-            brush: Brush { hands: BrushHands::default(), radius: None, reach: 0.0, moved: Instant::now(), commands },
+            brush: Brush { hands: BrushHands::default(), grab: BrushGrab::default(), look: None, reach: 0.0, moved: Instant::now(), commands },
+            maker: PictureMaker::new(device, language),
             label,
+            signs,
             pictures: Vec::new(),
         }
+    }
+
+    fn write_label(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, text: &str) {
+        self.label.write(&mut self.maker, device, queue, text);
     }
 
     fn apply(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, update: SceneUpdate) {
@@ -256,20 +283,34 @@ impl Scene {
     /// headset until the hands move it.
     fn render(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, wearer: &Wearer, worn: bool) {
         if let (Some(look), Some(bounds)) = (&self.look, self.bounds) {
+            // The brush can float beside the controller
+            let reaching = Wearer { hands: self.brush.hold(&wearer.hands), ..*wearer };
             let mut figure = self.figure.unwrap_or_else(|| Figure::in_front_of(&wearer.eyes, bounds));
             if worn {
                 let before = figure;
                 self.hold.carry(&mut figure, &wearer.hands);
                 self.figure = Some(figure);
-                self.brush.follow(&wearer.hands, self.surface.as_ref(), &figure, figure.growth_since(before));
+                self.brush.follow(&reaching.hands, self.surface.as_ref(), &figure, figure.growth_since(before));
             }
 
             for (controller, hand) in self.controllers.iter().flatten().zip(&wearer.hands) {
                 controller.place(&mut self.renderer, queue, hand.as_ref(), &figure);
             }
 
-            self.label.place(&mut self.renderer, queue, wearer, self.brush.hands.painting(&wearer.hands), &figure);
-            let ring = self.brush.ring(wearer, self.surface.as_ref(), &figure);
+            self.label.place(&mut self.renderer, queue, wearer, self.brush.hands.painting(&reaching.hands), &figure);
+            let other = self.brush.hands.other(&wearer.hands);
+            self.signs.light(&mut self.maker, device, queue, other, self.brush.grab.can_pull());
+            self.signs.place(&mut self.renderer, queue, other, self.brush.hands.painting_hand(), &figure);
+
+            let mut ring = self.brush.ring(&reaching, self.surface.as_ref(), &figure);
+            if let Some((controller, brush)) = self.brush.hands.painting(&wearer.hands).zip(self.brush.hands.painting(&reaching.hands)) {
+                ring.extend(brush_line(controller.tip, brush.tip, wearer.eyes[0].position, &figure));
+
+                // Shows that the other hand is close enough to pull the brush
+                if let Some(other) = other.filter(|_| self.brush.grab.can_pull()) {
+                    ring.extend(brush_line(other.tip, brush.tip, wearer.eyes[0].position, &figure));
+                }
+            }
 
             let bars = self.controllers.is_none();
             for (eye, view_id) in wearer.eyes.iter().zip(EYE_VIEWS) {
@@ -390,7 +431,7 @@ mod tests {
         let (mut painter, mut sent) = (Painter::default(), SentScene::default());
 
         let mut show = |wearer: &Wearer, session: &mut Session, painter: &mut Painter| {
-            scene.brush.radius = Some(painter.brush_radius(session));
+            scene.brush.look = Some(painter.brush_look(session));
             if let Some(update) = sent.update(session) {
                 scene.apply(device, queue, update);
             }
@@ -407,10 +448,11 @@ mod tests {
         show(&touching(1.0), &mut session, &mut painter);
         assert!(show(&touching(1.0), &mut session, &mut painter) > 0, "painted while the trigger is held");
         show(&touching(0.0), &mut session, &mut painter);
-        assert!(show(&touching(0.0), &mut session, &mut painter) > 0, "still there after the stroke");
+        // The spheres of the brush would cover the paint
+        assert!(show(&RESTING, &mut session, &mut painter) > 0, "still there after the stroke");
 
         painter.run(&mut session, HandCommand::Undo);
-        show(&touching(0.0), &mut session, &mut painter);
-        assert_eq!(show(&touching(0.0), &mut session, &mut painter), 0, "gone after one undo");
+        show(&RESTING, &mut session, &mut painter);
+        assert_eq!(show(&RESTING, &mut session, &mut painter), 0, "gone after one undo");
     }
 }

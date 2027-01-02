@@ -4,6 +4,7 @@ use texturecraft_engine::geom::glam::Vec3;
 use texturecraft_engine::paint::nearest_surface_filtered;
 use texturecraft_engine::{Result, Session, execute};
 
+use super::brush_look::BrushLook;
 use super::hand_command::HandCommand;
 use crate::i18n::{tr, trf};
 
@@ -22,6 +23,8 @@ pub(super) struct Painter {
     /// The size a brush that keeps its size in the hand should have, also beyond what a brush can have,
     /// so it is back at its old size when the model is
     size_in_hand: Option<f32>,
+    /// Where the brush is beside the controller, in meters as a right hand holds it
+    pub(super) brush_offset: Vec3,
 }
 
 /// A pull of the trigger, also when the project refused the stroke
@@ -31,6 +34,10 @@ struct HandStroke {
 }
 
 impl Painter {
+    pub(super) fn new(brush_offset: Vec3) -> Painter {
+        Painter { brush_offset, ..Painter::default() }
+    }
+
     /// Do `command`; returns what the user should read in the headset
     pub(super) fn run(&mut self, session: &mut Session, command: HandCommand) -> Option<String> {
         let result = match command {
@@ -53,6 +60,10 @@ impl Painter {
                 self.size_in_hand = Some(wanted);
                 *size = limited(wanted);
                 Ok(Some(brush_values(session)))
+            }
+            HandCommand::PlaceBrush(offset) => {
+                self.brush_offset = offset;
+                Ok(None)
             }
             HandCommand::Strengthen(more) => {
                 let opacity = &mut session.tool.brush.opacity;
@@ -94,14 +105,14 @@ impl Painter {
         if stroke.id.is_some() && stroke.id == active_stroke(session) { session.end_stroke() } else { Ok(()) }
     }
 
-    /// The radius of the brush in units of the model
-    pub(super) fn brush_radius(&mut self, session: &Session) -> f32 {
+    pub(super) fn brush_look(&mut self, session: &Session) -> BrushLook {
         let measured = self.diagonal.filter(|(mesh, _)| *mesh == session.mesh_id);
         let (_, diagonal) = *self.diagonal.insert(measured.unwrap_or_else(|| {
             let (low, high) = session.mesh.bounds();
             (session.mesh_id, (high - low).length())
         }));
-        session.tool.brush.size * diagonal
+        let brush = &session.tool.brush;
+        BrushLook { radius: brush.size * diagonal, opacity: brush.opacity, hardness: brush.hardness }
     }
 }
 

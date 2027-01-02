@@ -6,12 +6,17 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 
 use texturecraft_engine::Session;
+use texturecraft_engine::geom::glam::Vec3;
 use texturecraft_xr::FrameTimes;
 
+mod brush_grab;
 mod brush_hands;
+mod brush_look;
 mod brush_ring;
+mod brush_sphere;
 mod controller_model;
 mod controller_shape;
+mod controller_signs;
 mod figure;
 mod hand_command;
 mod headset_loop;
@@ -19,11 +24,14 @@ mod hold;
 mod label;
 mod painter;
 mod part_motion;
+mod picture_maker;
 mod project_scene;
+mod symbol;
 
 use crate::TextureCraftApp;
 use crate::i18n::{tr, trf};
 use crate::vr_settings::VrSettings;
+use brush_look::BrushLook;
 use hand_command::HandCommand;
 use headset_loop::HeadsetLoop;
 use painter::Painter;
@@ -35,8 +43,9 @@ pub type Picture = (u32, u32, Vec<u8>);
 enum Request {
     Scene(Box<SceneUpdate>),
     Settings(VrSettings),
-    /// The radius of the brush in units of the model
-    Brush(f32),
+    /// Where the brush is beside the controller, in meters as a right hand holds it
+    BrushOffset(Vec3),
+    Brush(BrushLook),
     /// Show a text above the brush
     Label(String),
     Picture(Sender<Picture>),
@@ -47,7 +56,7 @@ pub struct VrView {
     requests: Sender<Request>,
     commands: Receiver<HandCommand>,
     painter: Painter,
-    brush_radius: Option<f32>,
+    brush_look: Option<BrushLook>,
     settings: VrSettings,
     ended: Receiver<Result<FrameTimes, String>>,
     stop: Arc<AtomicBool>,
@@ -56,9 +65,10 @@ pub struct VrView {
 }
 
 impl VrView {
-    /// Show `session` in the headset. `wake` runs when the hands did something, which [`VrView::update`]
+    /// Show `session` in the headset, with the brush at `brush_offset` beside the controller
+    /// ([`VrView::brush_offset`]). `wake` runs when the hands did something, which [`VrView::update`]
     /// carries out, and when the VR session has ended.
-    pub fn start(session: &mut Session, settings: VrSettings, wake: impl Fn() + Clone + Send + 'static) -> Result<VrView, String> {
+    pub fn start(session: &mut Session, settings: VrSettings, brush_offset: [f32; 3], wake: impl Fn() + Clone + Send + 'static) -> Result<VrView, String> {
         let (requests, received) = channel();
         let (sender, ended) = channel();
         let (command_sender, commands) = channel();
@@ -88,12 +98,14 @@ impl VrView {
             })
             .map_err(|error| error.to_string())?;
 
+        let brush_offset = Vec3::from(brush_offset);
         let _ = requests.send(Request::Settings(settings));
+        let _ = requests.send(Request::BrushOffset(brush_offset));
         let mut view = VrView {
             requests,
             commands,
-            painter: Painter::default(),
-            brush_radius: None,
+            painter: Painter::new(brush_offset),
+            brush_look: None,
             settings,
             ended,
             stop,
@@ -112,6 +124,11 @@ impl VrView {
         }
     }
 
+    /// Where the hands put the brush beside the controller, in meters as a right hand holds it
+    pub fn brush_offset(&self) -> [f32; 3] {
+        self.painter.brush_offset.to_array()
+    }
+
     /// Do in `session` what the hands did, and show what changed in it since the last update
     pub fn update(&mut self, session: &mut Session) {
         let mut text = None;
@@ -122,10 +139,10 @@ impl VrView {
             let _ = self.requests.send(Request::Label(text));
         }
 
-        let radius = self.painter.brush_radius(session);
-        if self.brush_radius != Some(radius) {
-            self.brush_radius = Some(radius);
-            let _ = self.requests.send(Request::Brush(radius));
+        let look = self.painter.brush_look(session);
+        if self.brush_look != Some(look) {
+            self.brush_look = Some(look);
+            let _ = self.requests.send(Request::Brush(look));
         }
 
         if let Some(update) = self.sent.update(session) {
@@ -186,7 +203,7 @@ pub(crate) fn toggle(app: &mut TextureCraftApp, ctx: &egui::Context) {
     }
 
     let ctx = ctx.clone();
-    match VrView::start(&mut app.session, app.ui.prefs.vr, move || ctx.request_repaint()) {
+    match VrView::start(&mut app.session, app.ui.prefs.vr, app.ui.vr_brush_offset, move || ctx.request_repaint()) {
         Ok(view) => app.vr = Some(view),
         Err(error) => report(app, Err(error)),
     }
@@ -211,6 +228,7 @@ pub(crate) fn frame(app: &mut TextureCraftApp, _ctx: &egui::Context) {
     }
     view.change_settings(app.ui.prefs.vr);
     view.update(&mut app.session);
+    app.ui.vr_brush_offset = view.brush_offset();
 }
 
 fn report(app: &mut TextureCraftApp, result: Result<FrameTimes, String>) {

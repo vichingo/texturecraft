@@ -16,6 +16,8 @@ pub(super) enum HandCommand {
     Resize(f32),
     /// The model grew this many times in the room, and the brush keeps its size in the hand
     Rescale(f32),
+    /// The brush stays at this place beside the controller, in meters as a right hand holds it
+    PlaceBrush(Vec3),
     /// Add this to the opacity of the stroke, which goes from 0 to 1
     Strengthen(f32),
 }

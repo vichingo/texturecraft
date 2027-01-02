@@ -905,6 +905,11 @@ pub struct UiState {
     /// The History list's step counts (added so far, done, undone) it last followed to the current step.
     #[serde(default, skip_serializing)]
     pub(crate) history_follow: Option<(u64, usize, usize)>,
+
+    /// Where the brush is beside the controller in VR, in meters as a right hand holds it. The hands put it there,
+    /// so it is not in the Settings window.
+    #[serde(default)]
+    pub vr_brush_offset: [f32; 3],
 }
 
 impl UiState {
@@ -1090,6 +1095,8 @@ impl Default for UiState {
             log_id: 0,
 
             history_follow: None,
+
+            vr_brush_offset: [0.0; 3],
         }
     }
 }
