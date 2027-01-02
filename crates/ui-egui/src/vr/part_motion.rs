@@ -12,7 +12,7 @@ const BUTTON_TRAVEL: f32 = 0.0005;
 const STICK_TRAVEL: f32 = 0.001;
 
 /// How far the thumbstick leans at most, in degrees. Farther, the rim of its foot comes out of the plate.
-const LEAN: f32 = 15.0;
+const LEAN: f32 = 12.0;
 
 /// How a part of a controller moves when it is used
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -76,7 +76,7 @@ impl PartMotion {
                 // The front is at -Z
                 let lean = thumbstick.axes * Vec3::new(-hand.stick.y, 0.0, -hand.stick.x) * LEAN.to_radians();
                 let pushed = thumbstick.axes * Vec3::NEG_Y * if hand.stick_pressed { STICK_TRAVEL } else { 0.0 };
-                Mat4::from_translation(pushed) * turned_around(thumbstick.foot(), Quat::from_scaled_axis(lean))
+                Mat4::from_translation(pushed) * turned_around(thumbstick.pivot(), Quat::from_scaled_axis(lean))
             }
         }
     }
@@ -129,7 +129,7 @@ mod tests {
             assert!(moved(Vec2::ZERO, false).length() < 1e-6);
             for (stick, way) in [(Vec2::X, Vec3::X), (Vec2::NEG_X, Vec3::NEG_X), (Vec2::Y, Vec3::NEG_Z), (Vec2::NEG_Y, Vec3::Z)] {
                 assert!(moved(stick, false).normalize().dot(way) > 0.99, "{stick} moves the cap by {}", moved(stick, false));
-                assert!(moves(thumbstick.foot(), stick, false).length() < 1e-6, "the foot stays in the plate");
+                assert!(moves(thumbstick.pivot(), stick, false).length() < 1e-6, "the pivot stays in place");
             }
             assert!(moved(Vec2::ZERO, true).normalize().dot(Vec3::NEG_Y) > 0.99, "pressed");
         }
